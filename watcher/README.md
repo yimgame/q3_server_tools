@@ -99,3 +99,24 @@ cambiado, CPMA lo arrastra de mapa en mapa y **solo vuelve reiniciando el server
 | `Q3_MODO_INTERVALO` | `60` | segundos entre revisiones |
 | `Q3_MODO_VACIO_CHEQUEOS` | `2` | revisiones seguidas sin humanos antes de reiniciar |
 | `Q3_MODO_ENFRIAMIENTO` | `900` | mínimo de segundos entre reinicios del mismo server |
+
+## Un solo overtime (2026-11-27)
+
+CPMA con `overtime 1` (overtime por tiempo) juega períodos de overtime **hasta que alguien gane**: con bots que no
+anotan, un CTF quedó más de una hora en overtime 0 a 0. CPMA ya no trae la opción «un overtime y si sigue empatado,
+termina» (el viejo tipo 3), así que la hace el watcher:
+
+- Cada `Q3_OT_INTERVALO` s lee `Score_Time` de cada server (`getstatus`; en overtime dice `OT mm:ss`, tiempo total).
+- Si ya pasó el primer período de overtime (`Q3_OT_SEGUNDOS`, o `Q3_OT_SEGUNDOS_1V1` en 1v1/FFA) y sigue en
+  overtime —o sea, empatado—, manda por rcon `callvote overtime 2` (sin overtime): la partida termina empatada.
+- En la partida siguiente (otro mapa, warmup o reloj en el primer minuto) vuelve a `callvote overtime 1`.
+- Solo actúa si el server está en `overtime 1`: si los jugadores votaron muerte súbita (0) o sin overtime (2), se respeta.
+- Cambiar el cvar `overtime` por rcon NO afecta la partida en curso (se probó): hace falta el `callvote`.
+
+| Variable | Por defecto | Qué es |
+|---|---|---|
+| `Q3_OT_UNICO` | `1` | `0` apaga la tarea |
+| `Q3_OT_SEGUNDOS` | `300` | largo de un período de overtime en modos por equipo |
+| `Q3_OT_SEGUNDOS_1V1` | `120` | largo del período en 1v1 / FFA (CPMA usa rondas de 2 min) |
+| `Q3_OT_INTERVALO` | `5` | segundos entre revisiones |
+

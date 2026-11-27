@@ -33,6 +33,14 @@ server donde nació (8 servers CPMA en 27960-27967, Quake 3 montado en /game).
    Docker), como mucho una vez cada MODO_ENFRIAMIENTO s por server. Con humanos no se toca: si lo votaron, se
    respeta hasta que el server quede vacío. Q3_MODO=0 lo apaga.
 
+6) Un solo overtime: CPMA con "overtime 1" (timed) juega períodos de overtime hasta que alguien gane; con bots
+   que no anotan, un CTF quedó 60 minutos en overtime 0 a 0. Cada OT_INTERVALO s mira Score_Time de cada server
+   (getstatus: "OT mm:ss" = tiempo total de partida); cuando pasó el primer período de overtime (Q3_OT_SEGUNDOS,
+   300 por equipo; Q3_OT_SEGUNDOS_1V1, 120 en 1v1/FFA, que CPMA usa de 2 min) y sigue el overtime (o sea, empatado),
+   manda por rcon "callvote overtime 2" (sin overtime: termina empatado en el momento). Cuando arranca la partida
+   siguiente vuelve a "callvote overtime 1". Solo actúa si el server está en overtime por tiempo (1); si alguien
+   votó muerte súbita (0) o sin overtime (2), no lo toca. Q3_OT_UNICO=0 lo apaga.
+
 (Antes este script también forzaba la rotación de CTF, pero buscaba "Map:" -que ioq3 no escribe- y nunca actuó;
  CPMA rota bien solo, así que esa parte se sacó.)
 """
@@ -89,6 +97,13 @@ MODO_VACIO_CHEQUEOS = int(os.environ.get("Q3_MODO_VACIO_CHEQUEOS", "2"))
 MODO_ENFRIAMIENTO = int(os.environ.get("Q3_MODO_ENFRIAMIENTO", "900"))
 MASTER_RE = re.compile(r'(?im)^\s*seta\s+sv_master(\d)\s+"([^":]+)(?::(\d+))?"[^\r\n]*')
 HEALTHCHECK_FAILS_TO_RESTART = 3
+
+# 6) un solo overtime
+OT_ACTIVO = os.environ.get("Q3_OT_UNICO", "1") != "0"
+OT_SEGUNDOS = int(os.environ.get("Q3_OT_SEGUNDOS", "300"))            # un período de overtime (modos por equipo)
+OT_SEGUNDOS_1V1 = int(os.environ.get("Q3_OT_SEGUNDOS_1V1", "120"))    # 1v1 / FFA: CPMA usa rondas de 2 min
+OT_INTERVALO = int(os.environ.get("Q3_OT_INTERVALO", "5"))
+OT_MODOS_CORTOS = {"1V1", "FFA", "HM"}
 RESTART_COOLDOWN = 90
 
 
@@ -385,6 +400,75 @@ def vigilar_modos(servers):
                 print(f"[modo] {s.modo}: error: {e}", flush=True)
 
 
+def info_partida(port):
+    """Serverinfo por getstatus (dict) o None si no contesta."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(1.5)
+    try:
+        sock.sendto(b"\xff\xff\xff\xffgetstatus\n", (RCON_HOST, port))
+        lineas = sock.recv(65535).decode("latin1").split("\n")
+    except OSError:
+        return None
+    finally:
+        sock.close()
+    partes = lineas[1].split("\\")[1:] if len(lineas) > 1 else []
+    return dict(zip(partes[0::2], partes[1::2]))
+
+
+def segundos_partida(score_time):
+    """'OT 61:00' / '17:31' -> segundos jugados (None si es Warmup u otra cosa)."""
+    m = re.search(r"(\d+):(\d\d)", score_time or "")
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+def valor_overtime(s):
+    r = re.sub(r"\^.", "", rcon(s.port, s.password, "overtime"))
+    m = re.search(r'is:\s*"(\d)"', r)
+    return m.group(1) if m else None
+
+
+def _respuesta(r):
+    """Texto de una respuesta de rcon, sin el "print" del protocolo ni colores."""
+    return re.sub(r"\s+", " ", re.sub(r"\^.", "", re.sub(r"^print\s*", "", r or ""))).strip()[:80]
+
+
+def vigilar_overtime(servers):
+    cortados = {}            # modo -> (mapa, valor a devolver) cuando el watcher terminó un overtime
+    while True:
+        time.sleep(OT_INTERVALO)
+        for s in servers:
+            try:
+                info = info_partida(s.port)
+                if not info or not s.password:
+                    continue
+                mapa, reloj = info.get("mapname"), info.get("Score_Time", "")
+                jugado = segundos_partida(reloj)
+                if s.modo in cortados:
+                    mapa_corte, valor = cortados[s.modo]
+                    # partida nueva: otro mapa, o el mismo mapa de nuevo (warmup o reloj en el primer minuto)
+                    if mapa != mapa_corte or reloj.lower().startswith("warmup") or (jugado is not None and jugado < 60 and not reloj.startswith("OT")):
+                        r = rcon(s.port, s.password, f"callvote overtime {valor}")
+                        print(f"[overtime] {s.modo}: partida nueva en {mapa}: vuelve el overtime {valor} ({_respuesta(r)})",
+                              flush=True)
+                        del cortados[s.modo]
+                    continue
+                if not reloj.startswith("OT") or jugado is None:
+                    continue
+                limite = float(info.get("timelimit") or 0) * 60
+                periodo = OT_SEGUNDOS_1V1 if (info.get("mode_current") or s.modo).upper() in OT_MODOS_CORTOS else OT_SEGUNDOS
+                if not limite or jugado - limite < periodo + 2:
+                    continue                                  # todavía en el primer período de overtime
+                if valor_overtime(s) != "1":
+                    continue                                  # muerte súbita o sin overtime: no es cosa nuestra
+                r = rcon(s.port, s.password, "callvote overtime 2")
+                marcador = f"{info['Score_Red']}-{info['Score_Blue']}, " if "Score_Red" in info else ""
+                print(f"[overtime] {s.modo}: {mapa} sigue empatado después de un overtime ({marcador}{reloj}): "
+                      f"termina ({_respuesta(r)})", flush=True)
+                cortados[s.modo] = (mapa, "1")
+            except Exception as e:
+                print(f"[overtime] {s.modo}: error: {e}", flush=True)
+
+
 def vigilar_masters(servers):
     while True:
         try:
@@ -409,6 +493,8 @@ def main():
         threading.Thread(target=vigilar_masters, args=(servers,), daemon=True).start()
     if MODO_ACTIVO:
         threading.Thread(target=vigilar_modos, args=(servers,), daemon=True).start()
+    if OT_ACTIVO:
+        threading.Thread(target=vigilar_overtime, args=(servers,), daemon=True).start()
     fallos, ultimo_chequeo, gracia = 0, 0.0, 0.0
     while True:
         time.sleep(2)
