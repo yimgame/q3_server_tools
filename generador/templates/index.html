@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Q3 Map Config Generator</title>
+    <link rel="stylesheet" href="/comun/q3tools.css">
+    <script src="/comun/q3nav.js" data-activa="generador"></script>
+    <style>
+        /* Generador con el diseño de Q3 Server Tools (comun/q3tools.css) */
+        .container { max-width: 1500px; margin: 0 auto; padding: 16px; }
+        .intro { margin: 0 0 12px; }
+        .intro h2 { margin: 0 0 2px; font-size: 16px; }
+        .subtitle { color: var(--tenue); font-size: 12px; }
+
+        button { background: var(--panel2); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 8px 14px; font: inherit; font-size: 13px; cursor: pointer; transition: border-color .15s, background .15s; }
+        button:hover { border-color: var(--acento); }
+        button:disabled { opacity: .5; cursor: not-allowed; border-color: var(--borde); }
+        #scanBtn, .actions button:first-child, .config-buttons button:not(.secondary) { background: var(--acento); border-color: var(--acento); color: #1a0d08; font-weight: 700; }
+        #scanBtn:hover, .actions button:first-child:hover, .config-buttons button:not(.secondary):hover { background: #ff8259; }
+
+        .scan-section, .config-section { background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+        .stat-card { background: var(--panel2); border: 1px solid var(--borde); border-radius: 10px; padding: 10px 14px; }
+        .stat-number { font-size: 22px; font-weight: 700; color: var(--acento2); }
+        .stat-label { color: var(--tenue); font-size: 12px; }
+
+        .map-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+        @media (max-width: 480px) { .map-types { grid-template-columns: 1fr; } }
+        .type-card { background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 14px; min-width: 0; }
+        .type-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--borde); }
+        .type-title { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+        .type-count { color: var(--acento2); border: 1px solid #5a431f; background: #2a1f0f; padding: 1px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+
+        .params-form { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 10px; margin-bottom: 12px; }
+        .form-group { display: flex; flex-direction: column; min-width: 0; }
+        label { color: var(--tenue); margin-bottom: 4px; font-size: 12px; }
+        input { background: var(--panel2); border: 1px solid var(--borde); color: var(--texto); padding: 7px 10px; border-radius: 8px; font: inherit; width: 100%; }
+        input:focus { outline: none; border-color: var(--acento); }
+        input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--acento); cursor: pointer; padding: 0; }
+
+        .map-list { max-height: 320px; overflow-y: auto; background: #0f1219; border: 1px solid var(--borde); padding: 8px; border-radius: 10px; margin-top: 10px; }
+        .map-select-all { padding: 8px 10px; margin-bottom: 8px; background: var(--panel2); border: 1px solid var(--borde); border-radius: 8px; display: flex; align-items: center; gap: 10px; cursor: pointer; user-select: none; }
+        .map-select-all:hover { border-color: var(--acento); }
+        .map-select-all label { cursor: pointer; margin: 0; color: var(--texto); font-weight: 600; }
+
+        .nextmap-opts { display: grid; gap: 6px; margin: 10px 0; padding: 10px 12px; border: 1px dashed var(--borde); border-radius: 10px; font-size: 13px; }
+        .nextmap-opts label { display: flex; gap: 10px; align-items: center; cursor: pointer; margin: 0; font-size: 13px; color: var(--texto); }
+        .nextmap-opts input[type="checkbox"] { flex: none; margin: 0; }
+        .nextmap-opts b { color: var(--acento2); }
+        .btn-actual { width: 100%; margin-bottom: 8px; color: var(--info) !important; border-color: #1f3f5a !important; background: #0f1e2a !important; }
+        .btn-actual:hover { border-color: var(--info) !important; }
+
+        .map-item { padding: 7px 8px; margin-bottom: 4px; background: var(--panel); border-radius: 8px; border: 1px solid transparent; display: flex; align-items: flex-start; gap: 10px; }
+        .map-item:hover { border-color: var(--borde); }
+        .map-item.excluded { opacity: .45; }
+        .map-checkbox { flex-shrink: 0; margin-top: 2px; }
+        .map-info { flex: 1; min-width: 0; }
+        .map-name { font-family: var(--mono); color: var(--acento2); }
+        .map-longname { color: var(--texto); font-size: 12px; margin-top: 1px; }
+        .map-source { color: var(--tenue); font-size: 11px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .map-stats { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--borde); color: var(--tenue); font-size: 12px; }
+
+        .actions { display: flex; gap: 8px; margin-top: 12px; }
+        .actions button { flex: 1; min-width: 0; }
+        .preview { background: #090b0f; border: 1px solid var(--borde); padding: 10px; border-radius: 10px; margin-top: 10px; font: 12px/1.45 var(--mono); max-height: 220px; overflow-y: auto; white-space: pre-wrap; }
+
+        .loading { display: none; text-align: center; padding: 16px; color: var(--tenue); }
+        .loading.active { display: block; }
+        .spinner { border: 3px solid var(--borde); border-top-color: var(--acento); border-radius: 50%; width: 36px; height: 36px; animation: spin 1s linear infinite; margin: 0 auto 8px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .message { padding: 10px 12px; border-radius: 8px; margin-top: 10px; display: none; font-size: 13px; }
+        .message.success { background: #0f2a1d; border: 1px solid #1f5a3a; color: var(--ok); }
+        .message.error { background: #2a0f14; border: 1px solid #5a1f27; color: var(--mal); }
+        .hidden { display: none; }
+
+        .config-section { padding: 0; overflow: hidden; }
+        .config-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; padding: 10px 14px; }
+        .config-title { color: var(--tenue); font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .config-toggle { transition: transform .2s; font-size: 11px; }
+        .config-toggle.open { transform: rotate(180deg); }
+        .config-content { display: none; padding: 0 14px 14px; }
+        .config-content.open { display: block; }
+        .config-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+        @media (max-width: 640px) { .config-form, .params-form { grid-template-columns: 1fr; } }
+        .config-form input { font-family: var(--mono); font-size: 12px; }
+        .config-buttons { display: flex; gap: 8px; }
+        .config-buttons button { flex: 1; }
+
+        footer { margin-top: 24px; padding: 14px; text-align: center; color: var(--tenue); font-size: 12px; border-top: 1px solid var(--borde); }
+        footer p { margin: 3px 0; }
+    </style>
+</head>
+<body class="q3">
+    <div class="container">
+        <div class="intro">
+            <h2>🗺️ Generador de listas de mapas</h2>
+            <p class="subtitle">Escanea los .pk3, arma las listas por modo (ctfmaps.cfg, tdmmaps.cfg, ...) y la cadena nextmap de cada server, y la aplica en vivo por rcon.</p>
+        </div>
+
+        <div class="config-section">
+            <div class="config-header" onclick="toggleConfigSection()">
+                <div class="config-title">
+                    <span class="config-toggle" id="configToggle">▼</span>
+                    ⚙️ Configuración de Rutas
+                </div>
+            </div>
+
+            <div class="config-content" id="configContent">
+                <div class="config-form">
+                    <div class="form-group">
+                        <label for="baseq3Input">Ruta de Mapas (baseq3)</label>
+                        <input type="text" id="baseq3Input" placeholder="/quake3/baseq3  o  G:\Games\Quake3\baseq3">
+                    </div>
+                    <div class="form-group">
+                        <label for="outputInput">Ruta de Salida (cfg-maps)</label>
+                        <input type="text" id="outputInput" placeholder="/quake3/cpma/cfg-maps  o  G:\Games\Quake3\cpma\cfg-maps">
+                    </div>
+                </div>
+                <div class="config-buttons">
+                    <button class="secondary" onclick="resetConfig()">↻ Valores por Defecto</button>
+                    <button onclick="saveConfig()">💾 Guardar Configuración</button>
+                </div>
+                <div id="configMessage" class="message"></div>
+            </div>
+        </div>
+
+        <div class="scan-section">
+            <button id="scanBtn" onclick="scanMaps()">🔍 Escanear Archivos .pk3</button>
+            
+            <div class="loading" id="loading">
+                <div class="spinner"></div>
+                <p>Escaneando archivos .pk3...</p>
+            </div>
+
+            <div class="stats" id="stats" style="display: none;"></div>
+        </div>
+
+        <div class="map-types" id="mapTypes"></div>
+
+        <footer>
+            <p>Q3 Map Config Generator · parte de <b>Q3 Server Tools</b> · <a href="https://github.com/yimgame/q3_server_tools" target="_blank">GitHub</a></p>
+        </footer>
+    </div>
+
+    <script>
+        let mapsData = {};
+
+        // Cargar configuración al abrir la página
+        async function loadConfig() {
+            try {
+                const response = await fetch('/api/config');
+                const data = await response.json();
+                if (data.success) {
+                    document.getElementById('baseq3Input').value = data.baseq3_path;
+                    document.getElementById('outputInput').value = data.output_path;
+                }
+            } catch (error) {
+                console.error('Error al cargar configuración:', error);
+            }
+        }
+
+        function toggleConfigSection() {
+            const content = document.getElementById('configContent');
+            const toggle = document.getElementById('configToggle');
+            const section = document.querySelector('.config-section');
+            content.classList.toggle('open');
+            toggle.classList.toggle('open');
+            section.classList.toggle('expanded');
+        }
+
+        function resetConfig() {
+            document.getElementById('baseq3Input').value = '/quake3/baseq3';
+            document.getElementById('outputInput').value = '/quake3/cpma/cfg-maps';
+            showConfigMessage('Valores restaurados a los predeterminados', 'success');
+        }
+
+        async function saveConfig() {
+            const baseq3Path = document.getElementById('baseq3Input').value;
+            const outputPath = document.getElementById('outputInput').value;
+            const message = document.getElementById('configMessage');
+
+            if (!baseq3Path || !outputPath) {
+                showConfigMessage('❌ Por favor completa todas las rutas', 'error');
+                return;
+            }
+
+            try {
+                const response = await fetch('/api/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        baseq3_path: baseq3Path,
+                        output_path: outputPath
+                    })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    showConfigMessage('✅ ' + data.message, 'success');
+                    setTimeout(() => { message.style.display = 'none'; }, 3000);
+                } else {
+                    showConfigMessage('❌ ' + data.error, 'error');
+                }
+            } catch (error) {
+                showConfigMessage('❌ Error al guardar: ' + error, 'error');
+            }
+        }
+
+        function showConfigMessage(text, type) {
+            const message = document.getElementById('configMessage');
+            message.className = 'message ' + type;
+            message.textContent = text;
+            message.style.display = 'block';
+        }
+
+
+        async function scanMaps() {
+            const btn = document.getElementById('scanBtn');
+            const loading = document.getElementById('loading');
+            const stats = document.getElementById('stats');
+            const mapTypes = document.getElementById('mapTypes');
+
+            btn.disabled = true;
+            loading.classList.add('active');
+            stats.style.display = 'none';
+            mapTypes.innerHTML = '';
+
+            try {
+                const response = await fetch('/api/scan');
+                const data = await response.json();
+
+                if (data.success) {
+                    mapsData = data.maps_by_type;
+                    displayStats(data);
+                    displayMapTypes(data.maps_by_type, data.counts);
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Error al escanear: ' + error);
+            } finally {
+                btn.disabled = false;
+                loading.classList.remove('active');
+            }
+        }
+
+        function displayStats(data) {
+            const stats = document.getElementById('stats');
+            
+            // Labels conocidos para mejor presentación
+            const knownLabels = {
+                'ffa': 'FFA',
+                'ctf': 'CTF',
+                'tourney': 'Tourney',
+                '1v1': '1v1',
+                'tdm': 'TDM',
+                'team': 'Team',
+                'ca': 'Clan Arena',
+                'ft': 'Freeze Tag',
+                'ctfs': 'CTFS',
+                'ra': 'RA',
+                'ra3': 'RA3',
+                'hm': 'HoonyMode',
+                'da': 'Duel Arena',
+                'ntf': 'NTF',
+                '2v2': '2v2',
+                'ftag': 'Flag Tag'
+            };
+            
+            // Generar stats dinámicamente: total + todos los tipos encontrados
+            const statCards = [];
+            
+            // Card de total siempre primero
+            statCards.push(`
+                <div class="stat-card">
+                    <div class="stat-number">${data.total_maps}</div>
+                    <div class="stat-label">Totales</div>
+                </div>
+            `);
+            
+            // Cards dinámicos para cada tipo encontrado (ordenados alfabéticamente)
+            Object.keys(data.counts)
+                .sort()
+                .forEach(typeKey => {
+                    const count = data.counts[typeKey] || 0;
+                    if (count > 0) {
+                        const label = knownLabels[typeKey] || typeKey.toUpperCase();
+                        statCards.push(`
+                            <div class="stat-card">
+                                <div class="stat-number">${count}</div>
+                                <div class="stat-label">${label}</div>
+                            </div>
+                        `);
+                    }
+                });
+            
+            stats.innerHTML = statCards.join('');
+            stats.style.display = 'grid';
+        }
+
+        function displayMapTypes(mapsByType, counts) {
+            const container = document.getElementById('mapTypes');
+            
+            // Configuraciones conocidas
+            const typeConfigs = {
+                'ffa': { minplayers: '00', maxplayers: '04', fraglimit: '25', timelimit: '20', label: 'FFA - Free For All' },
+                'ctf': { minplayers: '02', maxplayers: '12', caplimit: '05', timelimit: '05', label: 'CTF - Capture The Flag' },
+                'ctfs': { minplayers: '02', maxplayers: '12', caplimit: '05', timelimit: '05', label: 'CTFS - CTF Strike' },
+                'tourney': { minplayers: '00', maxplayers: '02', fraglimit: '20', timelimit: '10', label: 'Tourney - 1v1 Duel' },
+                '1v1': { minplayers: '00', maxplayers: '02', fraglimit: '20', timelimit: '10', label: '1v1 - Duel / Tourney' },
+                'team': { minplayers: '02', maxplayers: '16', fraglimit: '30', timelimit: '20', label: 'Team' },
+                'tdm': { minplayers: '02', maxplayers: '16', fraglimit: '30', timelimit: '20', label: 'TDM - Team Deathmatch' },
+                'ra': { minplayers: '02', maxplayers: '08', fraglimit: '25', timelimit: '15', label: 'RA - Rocket Arena' },
+                'ra3': { minplayers: '00', maxplayers: '99', roundlimit: '00', timelimit: '20', arena: '4', label: 'RA3 - Rocket Arena 3' },
+                'ca': { minplayers: '02', maxplayers: '16', fraglimit: '10', timelimit: '15', label: 'CA - Clan Arena' },
+                'ft': { minplayers: '02', maxplayers: '16', fraglimit: '15', timelimit: '15', label: 'FT - Freeze Tag' },
+                'hm': { minplayers: '00', maxplayers: '04', fraglimit: '25', timelimit: '20', label: 'HM - HoonyMode' },
+                'da': { minplayers: '00', maxplayers: '02', fraglimit: '20', timelimit: '10', label: 'DA - Duel Arena' },
+                'ntf': { minplayers: '02', maxplayers: '12', caplimit: '05', timelimit: '05', label: 'NTF - No Team Flags' },
+                '2v2': { minplayers: '02', maxplayers: '04', fraglimit: '20', timelimit: '15', label: '2v2 - Two vs Two' },
+                'ftag': { minplayers: '02', maxplayers: '16', fraglimit: '30', timelimit: '20', label: 'FTAG - Flag Tag' }
+            };
+
+            // Función para generar configuración automática para modos desconocidos
+            function getDefaultConfigForType(type) {
+                // Detectar si parece CTF (contiene 'ctf' en el nombre)
+                if (type.includes('ctf')) {
+                    return { 
+                        minplayers: '02', 
+                        maxplayers: '12', 
+                        caplimit: '05', 
+                        timelimit: '05', 
+                        label: type.toUpperCase() + ' (Auto-detected CTF)'
+                    };
+                }
+                
+                // Detectar si parece duel (contiene 'duel', '1v1', '2v2', 'tourney')
+                if (type.includes('duel') || type.includes('1v1') || type.includes('2v2') || type.includes('tourney')) {
+                    return { 
+                        minplayers: '00', 
+                        maxplayers: '04', 
+                        fraglimit: '20', 
+                        timelimit: '15', 
+                        label: type.toUpperCase() + ' (Auto-detected Duel)'
+                    };
+                }
+                
+                // Default: FFA-style (fraglimit)
+                return { 
+                    minplayers: '00', 
+                    maxplayers: '04', 
+                    fraglimit: '25', 
+                    timelimit: '20', 
+                    label: type.toUpperCase() + ' (Auto-detected)'
+                };
+            }
+
+            const priorityOrder = ['1v1', 'team', 'tdm', 'ctf'];
+            const typesToRender = Object.keys(mapsByType)
+                .filter(type => (mapsByType[type] || []).length > 0)
+                .sort((a, b) => {
+                    const aIndex = priorityOrder.indexOf(a);
+                    const bIndex = priorityOrder.indexOf(b);
+
+                    if (aIndex !== -1 || bIndex !== -1) {
+                        if (aIndex === -1) return 1;
+                        if (bIndex === -1) return -1;
+                        return aIndex - bIndex;
+                    }
+
+                    return a.localeCompare(b);
+                });
+
+            for (const type of typesToRender) {
+                const maps = mapsByType[type];
+                const config = typeConfigs[type] || getDefaultConfigForType(type);
+                const card = createTypeCard(type, maps, config, counts[type]);
+                container.appendChild(card);
+            }
+        }
+
+        // tipo de mapa -> server CPMA que usa esa lista (para armar el vstr next/prev)
+        const SERVER_DE = { ctf: 'ctf', tdm: 'tdm', ffa: 'ffa', '1v1': '1v1', tourney: '1v1', '2v2': '2v2', ca: 'ca', ft: 'ft', ra3: 'ra3' };
+
+        function createTypeCard(type, maps, defaultConfig, count) {
+            const card = document.createElement('div');
+            card.className = 'type-card';
+
+            const isRA3 = type === 'ra3';
+            const isCTF = type === 'ctf' || type === 'ctfs' || type === 'ntf';
+            const limitLabel = isRA3 ? 'Roundlimit' : (isCTF ? 'Caplimit' : 'Fraglimit');
+            const limitField = isRA3 ? 'roundlimit' : (isCTF ? 'caplimit' : 'fraglimit');
+            const displayLabel = defaultConfig.label || type.toUpperCase();
+
+            let extraFields = '';
+            if (isRA3) {
+                extraFields = `
+                    <div class="form-group">
+                        <label>Arena</label>
+                        <input type="text" id="${type}_arena" value="${defaultConfig.arena || '4'}">
+                    </div>
+                `;
+            }
+
+            card.innerHTML = `
+                <div class="type-header">
+                    <div class="type-title">${displayLabel}</div>
+                    <div class="type-count">${count} mapas</div>
+                </div>
+
+                <div class="params-form">
+                    <div class="form-group">
+                        <label>Min Players</label>
+                        <input type="text" id="${type}_minplayers" value="${defaultConfig.minplayers || '00'}">
+                    </div>
+                    <div class="form-group">
+                        <label>Max Players</label>
+                        <input type="text" id="${type}_maxplayers" value="${defaultConfig.maxplayers || '04'}">
+                    </div>
+                    <div class="form-group">
+                        <label>${limitLabel}</label>
+                        <input type="text" id="${type}_${limitField}" value="${defaultConfig[limitField] || '25'}">
+                    </div>
+                    <div class="form-group">
+                        <label>Timelimit</label>
+                        <input type="text" id="${type}_timelimit" value="${defaultConfig.timelimit || '20'}">
+                    </div>
+                    ${extraFields}
+                </div>
+
+                ${SERVER_DE[type] ? `
+                <div class="nextmap-opts">
+                    <label for="${type}_nextmap"><input type="checkbox" id="${type}_nextmap" checked><span>Armar lista <b>next / prev</b> (vstr) para el server <b>${SERVER_DE[type].toUpperCase()}</b></span></label>
+                    <label for="${type}_aplicar"><input type="checkbox" id="${type}_aplicar" checked><span>Aplicarla en vivo, sin reiniciar el server</span></label>
+                </div>` : ''}
+
+                <div class="actions">
+                    <button onclick="previewConfig('${type}')">👁️ Previsualizar</button>
+                    <button onclick="generateConfig('${type}')">💾 Generar Archivo</button>
+                </div>
+
+                <div id="${type}_preview" class="preview hidden"></div>
+                <div id="${type}_message" class="message"></div>
+
+                <div class="map-list">
+                    ${SERVER_DE[type] ? `<button class="secondary btn-actual" onclick="tildarActual('${type}')">☑ Tildar la lista actual del server ${SERVER_DE[type].toUpperCase()}</button>
+                    <div id="${type}_actual_msg" class="map-stats"></div>` : ''}
+                    <div class="map-select-all">
+                        <input type="checkbox" id="${type}_selectAll" checked onchange="toggleAllMaps('${type}')">
+                        <label for="${type}_selectAll">Seleccionar/Deseleccionar todos</label>
+                    </div>
+                    ${maps.map((m, idx) => `
+                        <div class="map-item" data-map-index="${idx}">
+                            <div class="map-checkbox">
+                                    <input type="checkbox" 
+                                        id="${type}_map_${idx}" 
+                                        class="map-checkbox-item"
+                                        data-map-type="${type}"
+                                        data-map-name="${m.map}"
+                                        checked 
+                                        onchange="updateMapSelection('${type}')">
+                            </div>
+                            <div class="map-info">
+                                <label for="${type}_map_${idx}" class="map-name" style="cursor: pointer;">${m.map}</label>
+                                ${m.longname ? `<div class="map-longname">${m.longname}</div>` : ''}
+                                <div class="map-source">📦 ${m.source_pk3}</div>
+                            </div>
+                        </div>
+                    `).join('')}
+                    <div class="map-stats" id="${type}_stats">
+                        <strong>${count}</strong> mapas seleccionados
+                    </div>
+                </div>
+            `;
+
+            return card;
+        }
+
+        async function tildarActual(type) {
+            const msg = document.getElementById(`${type}_actual_msg`);
+            try {
+                const d = await (await fetch(`/api/actual/${type}`)).json();
+                if (!d.success) throw new Error(d.error);
+                const actuales = new Set(d.mapas.map(m => m.toLowerCase()));
+                let tildados = 0;
+                document.querySelectorAll(`.map-checkbox-item[data-map-type="${type}"]`).forEach(cb => {
+                    cb.checked = actuales.has(cb.dataset.mapName.toLowerCase());
+                    if (cb.checked) tildados++;
+                });
+                updateMapSelection(type);
+                const faltan = d.mapas.length - [...actuales].filter(m => [...document.querySelectorAll(`.map-checkbox-item[data-map-type="${type}"]`)].some(cb => cb.dataset.mapName.toLowerCase() === m)).length;
+                msg.innerHTML = `La lista actual de <b>${d.server.toUpperCase()}</b> tiene ${d.mapas.length} mapas: tildé ${tildados}` + (faltan > 0 ? ` <span style="color:#ff6600">(${faltan} no aparecen en el escaneo)</span>` : '');
+            } catch (e) { msg.textContent = 'No pude leer la lista actual: ' + e.message; }
+        }
+
+        function toggleAllMaps(type) {
+            const selectAllCheckbox = document.getElementById(`${type}_selectAll`);
+            const mapCheckboxes = document.querySelectorAll(`[data-map-type="${type}"]`);
+            
+            mapCheckboxes.forEach(checkbox => {
+                checkbox.checked = selectAllCheckbox.checked;
+                const mapItem = checkbox.closest('.map-item');
+                if (!checkbox.checked) {
+                    mapItem.classList.add('excluded');
+                } else {
+                    mapItem.classList.remove('excluded');
+                }
+            });
+            
+            updateMapSelection(type);
+        }
+
+        function updateMapSelection(type) {
+            const mapCheckboxes = document.querySelectorAll(`[data-map-type="${type}"]`);
+            const selectAllCheckbox = document.getElementById(`${type}_selectAll`);
+            const statsElement = document.getElementById(`${type}_stats`);
+            
+            let selectedCount = 0;
+            let totalCount = 0;
+            
+            mapCheckboxes.forEach(checkbox => {
+                totalCount++;
+                const mapItem = checkbox.closest('.map-item');
+                
+                if (checkbox.checked) {
+                    selectedCount++;
+                    mapItem.classList.remove('excluded');
+                } else {
+                    mapItem.classList.add('excluded');
+                }
+            });
+            
+            // Actualizar checkbox de "seleccionar todo"
+            selectAllCheckbox.checked = selectedCount === totalCount;
+            selectAllCheckbox.indeterminate = selectedCount > 0 && selectedCount < totalCount;
+            
+            // Actualizar stats
+            if (statsElement) {
+                const excludedCount = totalCount - selectedCount;
+                statsElement.innerHTML = `<strong>${selectedCount}</strong> mapas seleccionados${excludedCount > 0 ? ` <span style="color: #ff6600;">(${excludedCount} excluidos)</span>` : ''}`;
+            }
+        }
+
+        function getSelectedMaps(type) {
+            const mapCheckboxes = document.querySelectorAll(`[data-map-type="${type}"]`);
+            const selectedMaps = [];
+            const excludedMaps = [];
+            
+            mapCheckboxes.forEach(checkbox => {
+                const mapName = checkbox.dataset.mapName;
+                if (checkbox.checked) {
+                    selectedMaps.push(mapName);
+                } else {
+                    excludedMaps.push(mapName);
+                }
+            });
+            
+            return { selected: selectedMaps, excluded: excludedMaps };
+        }
+
+        function getParams(type) {
+            const isRA3 = type === 'ra3';
+            const isCTF = type === 'ctf' || type === 'ctfs' || type === 'ntf';
+            const limitField = isRA3 ? 'roundlimit' : (isCTF ? 'caplimit' : 'fraglimit');
+
+            const params = {
+                minplayers: document.getElementById(`${type}_minplayers`).value,
+                maxplayers: document.getElementById(`${type}_maxplayers`).value,
+                [limitField]: document.getElementById(`${type}_${limitField}`).value,
+                timelimit: document.getElementById(`${type}_timelimit`).value
+            };
+
+            if (isRA3) {
+                params.arena = document.getElementById(`${type}_arena`).value;
+            }
+
+            const nm = document.getElementById(`${type}_nextmap`), ap = document.getElementById(`${type}_aplicar`);
+            params.nextmap = !!(nm && nm.checked);
+            params.aplicar = !!(ap && ap.checked);
+
+            // Agregar mapas seleccionados y excluidos
+            const mapSelection = getSelectedMaps(type);
+            params.excluded_maps = mapSelection.excluded;
+
+            return params;
+        }
+
+        async function previewConfig(type) {
+            const params = getParams(type);
+            const preview = document.getElementById(`${type}_preview`);
+
+            try {
+                const response = await fetch('/api/preview', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type, params })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    preview.textContent = data.content;
+                    preview.classList.remove('hidden');
+                } else {
+                    alert('Error: ' + data.error);
+                }
+            } catch (error) {
+                alert('Error al previsualizar: ' + error);
+            }
+        }
+
+        async function generateConfig(type) {
+            const params = getParams(type);
+            const message = document.getElementById(`${type}_message`);
+
+            try {
+                const response = await fetch('/api/generate', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ type, params })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    message.className = 'message success';
+                    let txt = `✅ Archivo generado: ${data.filename} (${data.maps_count} mapas)`;
+                    (data.extra || []).forEach(x => { txt += `\n✅ ${x}`; });
+                    if (data.nextmap) {
+                        txt += `\n✅ next/prev: ${data.nextmap.archivo} (${data.nextmap.mapas} mapas)`;
+                        if (data.nextmap.vivo) txt += `\n🎮 ${data.nextmap.vivo}`;
+                    }
+                    message.textContent = txt;
+                    message.style.whiteSpace = 'pre-line';
+                    message.style.display = 'block';
+                    setTimeout(() => { message.style.display = 'none'; }, 15000);
+                } else {
+                    message.className = 'message error';
+                    message.textContent = `❌ Error: ${data.error}`;
+                    message.style.display = 'block';
+                }
+            } catch (error) {
+                message.className = 'message error';
+                message.textContent = `❌ Error: ${error}`;
+                message.style.display = 'block';
+            }
+        }
+
+        // Cargar configuración cuando se abre la página
+        window.addEventListener('load', loadConfig);
+    </script>
+</body>
+</html>

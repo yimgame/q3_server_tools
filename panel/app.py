@@ -655,6 +655,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(api_rotacion(parse_qs(urlparse(self.path).query).get("modo", [""])[0]))
         except Exception as e:
             return self._json({"error": str(e)}, 500)
+        if ruta.startswith("/comun/"):                       # diseño común (comun/ del repo)
+            base = os.path.realpath(os.path.join(REPO, "comun"))
+            f = os.path.realpath(os.path.join(base, ruta[len("/comun/"):]))
+            if not f.startswith(base + os.sep) or not os.path.isfile(f):
+                self.send_error(404)
+                return
+            b = open(f, "rb").read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/css; charset=utf-8" if f.endswith(".css") else "application/javascript; charset=utf-8")
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+            return
         archivo = "index.html" if ruta in ("/", "/index.html") else None
         if not archivo:
             self.send_error(404)

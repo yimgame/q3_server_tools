@@ -43,6 +43,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -53,7 +54,7 @@ services:
         # Motor alternativo (a mano si hace falta volver): /game/cnq3-server-x64
         mkdir -p /game/instances/srv_ffa
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_ffa \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -83,6 +84,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -93,7 +95,7 @@ services:
         # Motor alternativo (a mano si hace falta volver): /game/cnq3-server-x64
         mkdir -p /game/instances/srv_1v1
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_1v1 \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -123,6 +125,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -133,7 +136,7 @@ services:
         # Motor alternativo (a mano si hace falta volver): /game/cnq3-server-x64
         mkdir -p /game/instances/srv_2v2
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_2v2 \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -163,6 +166,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -174,7 +178,7 @@ services:
         # que el resto) el 2026-09-27, ahora compilado desde fuente propia.
         mkdir -p /game/instances/srv_tdm
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_tdm \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -204,6 +208,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -216,7 +221,7 @@ services:
         # Volvimos a ioq3ded (mismo motor que FFA/1v1/2v2/CA) el 2026-09-26.
         mkdir -p /game/instances/srv_ctf
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_ctf \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -248,6 +253,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -258,7 +264,7 @@ services:
         # Motor alternativo (a mano si hace falta volver): /game/cnq3-server-x64
         mkdir -p /game/instances/srv_ca
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_ca \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -288,6 +294,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -298,7 +305,7 @@ services:
         # Motor alternativo (a mano si hace falta volver): /game/cnq3-server-x64
         mkdir -p /game/instances/srv_ft
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_ft \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -328,6 +335,7 @@ services:
       - TZ=America/Argentina/Buenos_Aires
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 del modo están en fs_homepath/baseq3 (enlaces)
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     command:
@@ -338,7 +346,7 @@ services:
         # Motor alternativo (a mano si hace falta volver): /game/cnq3-server-x64
         mkdir -p /game/instances/srv_ra3
         /game/ioq3ded.x86_64 \
-        +set fs_basepath /game \
+        +set fs_basepath /q3 \
         +set fs_homepath /game/instances/srv_ra3 \
         +set fs_game cpma \
         +set dedicated 2 \
@@ -367,6 +375,7 @@ services:
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3/baseq3:/usr/share/nginx/html/baseq3:ro
       - /mnt/ssd-jellyfin/gamesrv/Quake3/baseq3:/usr/share/nginx/html/cpma:ro
+      - /mnt/ssd-jellyfin/gamesrv/Quake3/ftp:/usr/share/nginx/html/ftp:ro   # segundo origen: mapas que solo están en la biblioteca
     environment:
       - TZ=America/Argentina/Buenos_Aires
     command:
@@ -380,6 +389,12 @@ services:
             root /usr/share/nginx/html;
             autoindex off;
             keepalive_timeout 0;
+            # Con carpeta por modo, los servers usan pk3 que pueden estar solo en ftp: se busca en baseq3 y después en ftp.
+            location ~ ^/(baseq3|cpma)/(.+\.pk3)$$ {
+                add_header Access-Control-Allow-Origin *;
+                add_header Connection close;
+                try_files /baseq3/$$2 /ftp/$$2 =404;
+            }
             location ~ \.pk3$$ {
                 add_header Access-Control-Allow-Origin *;
                 add_header Connection close;
@@ -401,10 +416,12 @@ services:
       - "5050:5000"
     volumes:
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/quake3:rw
-      - /mnt/ssd-jellyfin/projects/q3-map-config-generator:/app
+      - /mnt/ssd-jellyfin/projects/q3_server_tools/generador:/app   # código en este repo (antes projects/q3-map-config-generator)
+      - /mnt/ssd-jellyfin/projects/q3_server_tools/comun:/comun:ro    # diseño común
     environment:
       - TZ=America/Argentina/Buenos_Aires
       - PYTHONDONTWRITEBYTECODE=1
+      - COMUN_DIR=/comun
     command:
       - bash
       - -lc
@@ -425,11 +442,14 @@ services:
     ports:
       - "3010:80"
     volumes:
-      - /mnt/ssd-jellyfin/projects/q3_server_launcher:/app
+      - /mnt/ssd-jellyfin/projects/q3_server_tools/launcher:/app      # código en este repo (antes projects/q3_server_launcher)
+      - /mnt/ssd-jellyfin/projects/q3_server_tools/comun:/comun:ro    # diseño común
       - /mnt/ssd-jellyfin/gamesrv/Quake3:/quake3:rw
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - TZ=America/Argentina/Buenos_Aires
+      - COMUN_DIR=/comun
+      - LAUNCHER_DATA_DIR=/quake3/launcher-data                       # maps.db + previews (datos, fuera del repo)
     command:
       - sh
       - -lc
@@ -448,7 +468,8 @@ services:
       - "3020:3020"
     volumes:
       - /mnt/ssd-jellyfin/projects/q3_server_tools:/repo:ro
-      - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:ro
+      - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw   # rw: la solapa FTP mueve pk3 entre baseq3 y ftp
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima de las carpetas por modo (no se enlaza lo que ya está acá)
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - TZ=America/Argentina/Buenos_Aires
@@ -459,3 +480,20 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "2" }
+
+  # ===== Servidor de mapas compatible con CNQ3 (reemplazo LAN de maps.playmorepromode.com:8000) =====
+  q3-cnq3-mapserver:
+    image: python:3.13-slim
+    container_name: q3-cnq3-mapserver
+    ports:
+      - "8000:8000"
+    volumes:
+      - /mnt/ssd-jellyfin/projects/q3_server_tools/mapserver:/app:ro
+      - /mnt/ssd-jellyfin/gamesrv/Quake3:/q3:ro
+    environment:
+      - TZ=America/Argentina/Buenos_Aires
+    command: ["python3", "-u", "/app/cnq3_mapserver.py"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

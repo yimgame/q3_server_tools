@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Q3 Launcher</title>
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+    <link rel="stylesheet" href="/comun/q3tools.css">
+    <script src="/comun/q3nav.js" data-activa="launcher"></script>
+    <style>
+        /* Launcher con el diseño de Q3 Server Tools (comun/q3tools.css). Los temas viejos (dark/ocean/retro) quedaron en desuso. */
+        .lanzador { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: stretch; }
+        @media (max-width: 860px) { .lanzador { grid-template-columns: 1fr; } }
+        .lanzador .tarjeta h3 { margin-bottom: 4px; }
+        .fila2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+        @media (max-width: 480px) { .fila2 { grid-template-columns: 1fr; } }
+        .acciones { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+        .acciones .primario { flex: 1; padding: 10px; font-size: 14px; letter-spacing: .3px; }
+        #status { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #0f2a1d; border: 1px solid #1f5a3a; color: var(--ok); font: 12px var(--mono); min-height: 34px; }
+        .preview-card { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 260px; padding: 0; overflow: hidden; }
+        #mapPreview { width: 100%; height: 100%; max-height: 420px; object-fit: cover; display: none; border-bottom: 1px solid var(--borde); }
+        #mapInfoTitle { padding: 10px 14px; font-weight: 600; color: var(--acento2); display: none; text-align: center; }
+        .vacio-preview { color: var(--tenue); font-size: 12px; }
+
+        /* servers activos */
+        #activeServers { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+        .server-chip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--borde); cursor: pointer; transition: border-color .15s; }
+        .server-chip:hover { border-color: var(--acento); }
+        .server-chip .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); flex-shrink: 0; }
+        .server-chip .mode { font-weight: 700; text-transform: uppercase; }
+        .server-chip .players-count { color: var(--tenue); font-size: 12px; }
+        .server-chip.permanent { border-color: #1f3f5a; }
+        .perm-badge { font-size: 12px; }
+        .copyable { cursor: pointer; text-decoration: underline dotted; }
+        .copyable:hover { opacity: .85; }
+
+        /* modal de partida */
+        #matchModalOverlay, #nextmapModalOverlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.72); z-index: 50; align-items: flex-start; justify-content: center; padding: 24px 12px; overflow: auto; }
+        #matchModalOverlay.open, #nextmapModalOverlay.open { display: flex; }
+        #matchModalBox, #nextmapModalBox { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; padding: 16px; position: relative; width: min(640px, 100%); }
+        #nextmapModalBox { width: min(1100px, 100%); }
+        #matchModalClose, #nextmapModalClose { position: absolute; top: 10px; right: 12px; background: transparent; border: 0; color: var(--tenue); font-size: 20px; cursor: pointer; padding: 0; }
+        #matchModalTitle, #nextmapModalTitle { margin: 0 34px 6px 0; font-size: 16px; }
+        #matchModalMap { font-family: var(--mono); color: var(--acento2); }
+        #matchModalShot { width: calc(100% + 32px); margin: -16px -16px 12px; border-radius: 14px 14px 0 0; display: none; max-height: 220px; object-fit: cover; border-bottom: 1px solid var(--borde); }
+        #matchModalPlayers { margin-top: 10px; font-size: 13px; }
+        #matchModalPlayers .player-row { display: flex; justify-content: space-between; padding: 4px 2px; border-bottom: 1px solid var(--borde); }
+        #matchModalControls { display: flex; gap: 8px; margin-top: 14px; }
+        #matchModalControls button { flex: 1; }
+        #btnNextmap { width: 100%; }
+        #matchModalConsole { background: #090b0f; border: 1px solid var(--borde); border-radius: 10px; padding: 8px 10px; height: 260px; overflow-y: auto; font: 12px/1.45 var(--mono); white-space: pre-wrap; word-break: break-word; color: #9dffb0; }
+        #matchModalConsole .console-empty { color: var(--tenue); font-style: italic; }
+        #matchModalCmdRow { display: flex; gap: 8px; margin-top: 8px; }
+        #matchModalCmdRow input { flex: 1 1 auto; font-family: var(--mono); }
+        h4 { margin: 16px 0 6px; font-size: 13px; color: var(--tenue); font-weight: 600; }
+
+        /* rotación */
+        #nextmapCurrent { display: flex; gap: 12px; align-items: center; background: #0f2a1d; border: 1px solid #1f5a3a; border-radius: 10px; padding: 8px; margin-bottom: 12px; }
+        #nextmapCurrent img { width: 120px; height: 68px; object-fit: cover; border-radius: 6px; }
+        #nextmapGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+        .nextmap-card { background: var(--panel2); border: 1px solid var(--borde); border-radius: 10px; overflow: hidden; cursor: pointer; text-align: center; transition: border-color .15s; }
+        .nextmap-card:hover { border-color: var(--acento); }
+        .nextmap-card img { width: 100%; height: 92px; object-fit: cover; display: block; background: #0a0c10; }
+        .nextmap-card .nextmap-card-label { padding: 5px 6px 6px; font-size: 12px; line-height: 1.25; }
+        .nextmap-card .nextmap-card-pos { color: var(--tenue); font: 10px var(--mono); margin-top: 2px; }
+    </style>
+</head>
+
+<body class="q3">
+  <main class="q3-main">
+    <div class="lanzador">
+        <div class="tarjeta">
+            <h3>🚀 Lanzar un server bajo demanda</h3>
+            <div class="sub">Elegí mod, modo y mapa: el launcher arma el server en un puerto libre (28060-28067).</div>
+            <div class="fila2">
+              <div>
+                <label for="mod">Mod</label>
+                <select id="mod">
+                    <option value="cpma">CPMA</option>
+                    <option value="missionpack">Team Arena</option>
+                    <option value="osp">OSP</option>
+                    <option value="arena">RA3 original (no corre: binarios de 32 bits) - usar CPMA + Rocket Arena</option>
+                    <option value="alliance">Alliance CTF</option>
+                    <option value="DeFRaG">DeFRaG</option>
+                    <option value="excessiveplus">Excessive+</option>
+                    <option value="invacion">Marines vs Aliens</option>
+                </select>
+              </div>
+              <div>
+                <label for="mode">Modo de juego</label>
+                <select id="mode">
+                    <option value="1v1">1v1 Tournament</option>
+                    <option value="ffa">Free For All</option>
+                    <option value="tdm">Team Deathmatch</option>
+                    <option value="ctf">Capture the Flag</option>
+                    <option value="ca">Clan Arena</option>
+                    <option value="ftag">Freeze Tag</option>
+                    <option value="ctfs">Strike CTF</option>
+                    <option value="ra">Rocket Arena</option>
+                </select>
+              </div>
+            </div>
+            <label for="gameplay">Gameplay (CPMA)</label>
+            <select id="gameplay">
+                <option value="cpm">CPM (Modern)</option>
+                <option value="pmc">PMC (Classic)</option>
+                <option value="cq3">Challenge Q3</option>
+                <option value="vq3">Vanilla Q3</option>
+            </select>
+
+            <label for="mapName">Mapa <span class="sub">— buscá por nombre, tipo o pk3 (ej: "quakelive", "duel")</span></label>
+            <input type="text" id="mapName" list="mapList" value="aerowalk" placeholder="Escribí o elegí..."
+                oninput="handleMapInput()" onchange="checkMapPreview()">
+            <datalist id="mapList"></datalist>
+
+            <div class="acciones">
+                <button class="primario" onclick="launch()">▶ Lanzar servidor</button>
+                <button class="peligro" onclick="killAll()" title="Detiene todos los servers bajo demanda">⚠️ Aniquilar todo</button>
+            </div>
+            <div id="status">SISTEMA LISTO</div>
+        </div>
+
+        <div class="tarjeta preview-card">
+            <img id="mapPreview" src="" alt="preview" title="Vista previa del mapa">
+            <div id="mapInfoTitle">Esperando mapa...</div>
+        </div>
+    </div>
+
+    <h2 class="seccion">🟢 Servers activos</h2>
+    <div id="activeServers">
+        <div class="sub">Ninguno activo por ahora.</div>
+    </div>
+  </main>
+
+    <div id="matchModalOverlay" onclick="closeMatchModal(event)">
+        <div id="matchModalBox" onclick="event.stopPropagation()">
+            <button id="matchModalClose" onclick="closeMatchModal()">✕</button>
+            <img id="matchModalShot" src="" alt="levelshot">
+            <h3 id="matchModalTitle">-</h3>
+            <div id="matchModalMap">-</div>
+            <div id="matchModalPlayers"></div>
+
+            <div id="matchModalControls">
+                <button onclick="restartServer()">🔁 Reiniciar</button>
+                <button class="peligro" onclick="stopServer()">🛑 Detener</button>
+            </div>
+            <button id="btnNextmap" style="display:none; margin-top:10px" onclick="openNextmapModal()">🗺️ Ver rotación / próximos mapas</button>
+
+            <h4>🛰️ Consola en vivo</h4>
+            <div id="matchModalConsole"></div>
+            <div id="matchModalCmdRow">
+                <input type="text" id="matchModalCmdInput" placeholder="Comando de consola (ej: say hola, map q3dm6)..."
+                    onkeydown="if(event.key==='Enter') sendConsoleCommand()">
+                <button onclick="sendConsoleCommand()">Enviar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="nextmapModalOverlay" onclick="closeNextmapModal(event)">
+        <div id="nextmapModalBox" onclick="event.stopPropagation()">
+            <button id="nextmapModalClose" onclick="closeNextmapModal()">✕</button>
+            <h3 id="nextmapModalTitle">Rotación de mapas</h3>
+
+            <div id="nextmapCurrent"></div>
+
+            <h4 style="margin:0 0 8px">Siguen en la ronda (click para saltar ahora):</h4>
+            <div id="nextmapGrid"></div>
+        </div>
+    </div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+
+        // --- SISTEMA DEFINICIÓN Y VISTA PREVIA DE MAPAS ---
+        let mapsDB = {};
+
+        // Cargar db de mapas al entrar
+        fetch('/api/maps')
+            .then(res => res.json())
+            .then(data => {
+                mapsDB = data;
+                populateMapDatalist();
+                checkMapPreview(); // Chequear el valor por defecto
+            })
+            .catch(e => console.error("Error cargando mapas", e));
+
+        // Quake3 no declara "1v1"/"2v2"/"duel" en los .arena (usa "tourney" para 1v1,
+        // y no distingue tamaño de equipo dentro de "team"/"tourney"). Mapeamos el
+        // vocabulario común a lo que realmente dice el arena para que la búsqueda
+        // "entienda" igual.
+        const TYPE_SYNONYMS = {
+            'duel': 'tourney',
+            '1v1': 'tourney',
+            '2v2': 'tourney', // Quake3 no distingue tamaño de equipo en el arena; tourney es lo más cercano
+            'dm': 'ffa',
+            'deathmatch': 'ffa',
+            'tdm': 'team', // cubre "team deathmatch"/"teamdm" además del literal "tdm"
+        };
+
+        function populateMapDatalist(query) {
+            const datalist = document.getElementById('mapList');
+            datalist.innerHTML = ''; // Limpiar opciones previas
+
+            const q = (query || '').trim().toLowerCase();
+            const qSynonym = TYPE_SYNONYMS[q];
+
+            // Buscamos por nombre técnico (bsp), nombre largo, tipo (con sinónimos) o pk3 contenedor.
+            // Ej: escribir "quakelive" o "quake_live" lista todos los mapas de ese pk3.
+            // Ej: escribir "duel" o "1v1" también lista los "tourney" (término nativo de Q3).
+            const entries = Object.values(mapsDB).filter(mapInfo => {
+                if (!q) return true;
+                const type = (mapInfo.type || '').toLowerCase();
+                return (
+                    (mapInfo.bsp && mapInfo.bsp.toLowerCase().includes(q)) ||
+                    (mapInfo.longname && mapInfo.longname.toLowerCase().includes(q)) ||
+                    type.includes(q) ||
+                    (qSynonym && type.includes(qSynonym)) ||
+                    (mapInfo.pk3 && mapInfo.pk3.toLowerCase().includes(q))
+                );
+            });
+
+            // Si hay query, limitamos resultados para no saturar el datalist (rendimiento/UX).
+            const limited = q ? entries.slice(0, 150) : entries;
+
+            limited.forEach(mapInfo => {
+                const opt = document.createElement('option');
+                opt.value = mapInfo.bsp;
+                opt.textContent = `${mapInfo.longname} (${mapInfo.type}) [${mapInfo.pk3}]`;
+                datalist.appendChild(opt);
+            });
+        }
+
+        function handleMapInput() {
+            populateMapDatalist(document.getElementById('mapName').value);
+            checkMapPreview();
+        }
+
+        // mapsDB ahora viene keyeado por "bsp::pk3" (no por bsp solo, ver
+        // populateMapDatalist) porque el mismo bsp puede venir de pk3 distintos.
+        // Buscamos por el campo .bsp en vez de acceder directo por esa clave.
+        // Si hay varias entradas con el mismo bsp, preferimos una que tenga
+        // levelshot (puede que la primera que aparezca no tenga miniatura).
+        function findMapEntryByBsp(bsp) {
+            const matches = Object.values(mapsDB).filter(m => m.bsp === bsp);
+            return matches.find(m => m.levelshot) || matches[0] || null;
+        }
+
+        function checkMapPreview() {
+            const mapInput = document.getElementById('mapName').value.trim().toLowerCase();
+            const previewImg = document.getElementById('mapPreview');
+            const infoTitle = document.getElementById('mapInfoTitle');
+            const mapInfo = findMapEntryByBsp(mapInput);
+
+            if (mapInfo && mapInfo.levelshot) {
+                previewImg.src = mapInfo.levelshot;
+                previewImg.style.display = 'block';
+                infoTitle.innerText = `${mapInfo.longname || mapInput} (${mapInfo.type})`;
+                infoTitle.style.display = 'block';
+            } else {
+                previewImg.style.display = 'none';
+                infoTitle.innerText = 'Esperando o buscando mapa...';
+                infoTitle.style.display = 'block';
+            }
+        }
+
+        // --- LISTA DE SERVERS ACTIVOS + MODAL DE PARTIDA ---
+        async function refreshActiveServers() {
+            try {
+                const res = await fetch('/api/servers');
+                const servers = await res.json();
+                const container = document.getElementById('activeServers');
+
+                if (!servers.length) {
+                    container.innerHTML = '<div style="opacity:.6">Ninguno activo por ahora.</div>';
+                    return;
+                }
+
+                container.innerHTML = servers.map(s => `
+                    <div class="server-chip ${s.permanent ? 'permanent' : ''}" onclick="openMatchModal('${s.id}')">
+                        <span class="dot"></span>
+                        ${s.permanent ? '<span class="perm-badge" title="Server permanente (27xxx)">🔒</span>' : ''}
+                        <span class="mode">${s.mode}</span>
+                        <span>${s.map}</span>
+                        <span class="players-count">${s.players.length} jugador${s.players.length === 1 ? '' : 'es'}</span>
+                    </div>
+                `).join('');
+            } catch (e) {
+                console.error('Error refrescando servers activos', e);
+            }
+        }
+
+        let openConsoleMode = null;
+        let modalRefreshTimer = null;
+
+        // Trae y pinta título/mapa/miniatura/jugadores del server -- separado de
+        // openMatchModal para poder llamarlo en loop mientras el modal está
+        // abierto (si alguien cambia de mapa por consola, esto lo refleja solo).
+        async function updateMatchModalContent(mode) {
+            try {
+                const res = await fetch(`/api/servers/${mode}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                if (mode !== openConsoleMode) return; // se cerró/cambió el modal mientras esperábamos
+
+                document.getElementById('matchModalTitle').innerText = `${data.mode.toUpperCase()} - ${data.hostname}`;
+
+                const mapDiv = document.getElementById('matchModalMap');
+                const connectStr = `${location.hostname}:${data.port}`;
+                mapDiv.innerText = `Mapa: ${data.longname} (${data.map}) — puerto ${data.port}  📋 (click para copiar "connect ${connectStr}")`;
+                mapDiv.classList.add('copyable');
+                mapDiv.onclick = () => {
+                    const text = `connect ${connectStr}`;
+                    copyToClipboard(text).then(() => {
+                        const prev = mapDiv.innerText;
+                        mapDiv.innerText = `✅ Copiado: ${text}`;
+                        setTimeout(() => { if (openConsoleMode === mode) updateMatchModalContent(mode); }, 1500);
+                    });
+                };
+
+                const shot = document.getElementById('matchModalShot');
+                if (data.levelshot) {
+                    if (shot.src !== location.origin + data.levelshot) shot.src = data.levelshot;
+                    shot.style.display = 'block';
+                } else {
+                    shot.style.display = 'none';
+                }
+
+                const playersDiv = document.getElementById('matchModalPlayers');
+                if (data.players.length === 0) {
+                    playersDiv.innerHTML = '<div style="opacity:.6">Sin jugadores conectados.</div>';
+                } else {
+                    playersDiv.innerHTML = '<strong>Jugadores:</strong>' + data.players.map(p =>
+                        `<div class="player-row"><span>${p.name}</span><span>${p.score} pts / ${p.ping}ms</span></div>`
+                    ).join('');
+                }
+
+                // Los permanentes no se reinician/detienen desde acá (los maneja
+                // Portainer), pero SÍ tienen rotación de mapas -- al revés que los
+                // efímeros del launcher (se reinician/detienen bien, pero no tienen
+                // un nextmap_<modo>.cfg configurado).
+                document.getElementById('matchModalControls').style.display = data.permanent ? 'none' : 'flex';
+                document.getElementById('btnNextmap').style.display = data.permanent ? 'block' : 'none';
+                currentModalRealMode = data.mode; // "ctf", sin el prefijo "p_" -- lo usa el modal de nextmap
+            } catch (e) {
+                console.error('Error actualizando modal de partida', e);
+            }
+        }
+
+        async function openMatchModal(mode) {
+            openConsoleMode = mode;
+            await updateMatchModalContent(mode);
+
+            // Consola en vivo: nos suscribimos a los logs del container de ESTE modo.
+            const consoleBox = document.getElementById('matchModalConsole');
+            consoleBox.innerHTML = '<div class="console-empty">Conectando a la consola...</div>';
+            socket.emit('watch_console', mode);
+
+            document.getElementById('matchModalOverlay').classList.add('open');
+
+            // Refresco periódico mientras el modal sigue abierto (mapa/miniatura/
+            // jugadores en vivo, ej. si cambiás de mapa por consola).
+            if (modalRefreshTimer) clearInterval(modalRefreshTimer);
+            modalRefreshTimer = setInterval(() => updateMatchModalContent(mode), 4000);
+        }
+
+        function closeMatchModal(event) {
+            if (event && event.target !== event.currentTarget) return;
+            document.getElementById('matchModalOverlay').classList.remove('open');
+            openConsoleMode = null;
+            if (modalRefreshTimer) { clearInterval(modalRefreshTimer); modalRefreshTimer = null; }
+            socket.emit('unwatch_console');
+        }
+
+        // --- MODAL DE ROTACIÓN / PRÓXIMOS MAPAS (solo servers permanentes) ---
+        let currentModalRealMode = null; // "ctf", sin el prefijo "p_" -- seteado en updateMatchModalContent
+        let nextmapRefreshTimer = null;
+
+        function renderNextmapCard(mapInfo, mode, positionLabel) {
+            const shot = mapInfo.levelshot || '';
+            return `
+                <div class="nextmap-card" onclick="jumpToMap('${mode}', '${mapInfo.bsp}')" title="Click para cargar este mapa ahora">
+                    ${shot ? `<img src="${shot}" alt="${mapInfo.longname}">` : `<div style="height:90px;display:flex;align-items:center;justify-content:center;opacity:.4">sin miniatura</div>`}
+                    <div class="nextmap-card-label">
+                        <div>${mapInfo.longname}</div>
+                        <div class="nextmap-card-pos">${positionLabel}</div>
+                    </div>
+                </div>`;
+        }
+
+        async function refreshNextmapModal() {
+            if (!currentModalRealMode) return;
+            try {
+                const res = await fetch(`/api/nextmap/${currentModalRealMode}`);
+                if (!res.ok) {
+                    document.getElementById('nextmapGrid').innerHTML = '<div style="opacity:.6">No hay rotación configurada para este modo.</div>';
+                    return;
+                }
+                const data = await res.json();
+                document.getElementById('nextmapModalTitle').innerText = `Rotación de mapas — ${data.mode.toUpperCase()}`;
+
+                const curDiv = document.getElementById('nextmapCurrent');
+                if (data.current) {
+                    curDiv.innerHTML = `
+                        ${data.current.levelshot ? `<img src="${data.current.levelshot}">` : ''}
+                        <div><strong>Ahora jugando:</strong> ${data.current.longname}${!data.online ? ' <span style="color:#f66">(server sin respuesta)</span>' : ''}</div>`;
+                } else {
+                    curDiv.innerHTML = '<div>No se pudo determinar el mapa actual.</div>';
+                }
+
+                document.getElementById('nextmapGrid').innerHTML = data.upcoming.map((m, i) =>
+                    renderNextmapCard(m, data.mode, `#${i + 1} en la ronda`)
+                ).join('');
+            } catch (e) {
+                console.error('Error trayendo nextmap', e);
+            }
+        }
+
+        function openNextmapModal() {
+            if (!currentModalRealMode) return;
+            document.getElementById('nextmapModalOverlay').classList.add('open');
+            refreshNextmapModal();
+            if (nextmapRefreshTimer) clearInterval(nextmapRefreshTimer);
+            nextmapRefreshTimer = setInterval(refreshNextmapModal, 6000);
+        }
+
+        function closeNextmapModal(event) {
+            if (event && event.target !== event.currentTarget) return;
+            document.getElementById('nextmapModalOverlay').classList.remove('open');
+            if (nextmapRefreshTimer) { clearInterval(nextmapRefreshTimer); nextmapRefreshTimer = null; }
+        }
+
+        // Admin del launcher = siempre puede saltar de mapa directo, sin votar.
+        function jumpToMap(mode, bsp) {
+            if (!confirm(`¿Cargar "${bsp}" ahora en ${mode.toUpperCase()}? Corta la partida en curso.`)) return;
+            socket.emit('set_permanent_map', { mode, map: bsp });
+            setTimeout(refreshNextmapModal, 1500);
+        }
+
+        socket.on('console_line', (data) => {
+            if (data.mode !== openConsoleMode) return; // el modal de otro server, ignorar
+            const box = document.getElementById('matchModalConsole');
+            const wasEmpty = box.querySelector('.console-empty');
+            if (wasEmpty) box.innerHTML = '';
+
+            const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 20;
+            const line = document.createElement('div');
+            line.textContent = data.text;
+            box.appendChild(line);
+            if (atBottom) box.scrollTop = box.scrollHeight;
+        });
+
+        function sendConsoleCommand() {
+            if (!openConsoleMode) return;
+            const input = document.getElementById('matchModalCmdInput');
+            const command = input.value.trim();
+            if (!command) return;
+            socket.emit('send_command', { mode: openConsoleMode, command });
+            input.value = '';
+        }
+
+        function restartServer() {
+            if (!openConsoleMode) return;
+            if (!confirm(`¿Reiniciar el server "${openConsoleMode.toUpperCase()}"? Se corta la partida en curso.`)) return;
+            socket.emit('restart_server', openConsoleMode);
+        }
+
+        function stopServer() {
+            if (!openConsoleMode) return;
+            if (!confirm(`¿Detener el server "${openConsoleMode.toUpperCase()}"?`)) return;
+            socket.emit('stop_server', openConsoleMode);
+        }
+
+        // Cuando el server que estamos mirando se reinicia o se detiene, cerramos
+        // el modal -- el container viejo (y su stream de consola) ya no existe.
+        socket.on('server_restarted', (mode) => {
+            if (mode === openConsoleMode) closeMatchModal();
+            refreshActiveServers();
+        });
+        socket.on('server_stopped', (mode) => {
+            if (mode === openConsoleMode) closeMatchModal();
+            refreshActiveServers();
+        });
+
+        refreshActiveServers();
+        setInterval(refreshActiveServers, 7000);
+
+        function launch() {
+            const data = {
+                mod: document.getElementById('mod').value,
+                mode: document.getElementById('mode').value,
+                gameplay: document.getElementById('gameplay').value,
+                mapName: document.getElementById('mapName').value
+            };
+            socket.emit('launch', data);
+        }
+
+        function killAll() {
+            if (confirm('¿Aniquilar todos los servidores de Meg & Yim?')) {
+                socket.emit('kill_all');
+            }
+        }
+
+        // navigator.clipboard requiere HTTPS (o localhost) en la mayoría de los
+        // navegadores -- este panel se sirve por HTTP plano en la LAN, así que
+        // necesitamos el fallback viejo (textarea + execCommand) o el copiado
+        // simplemente no funciona.
+        function copyToClipboard(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                return navigator.clipboard.writeText(text);
+            }
+            return new Promise((resolve, reject) => {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                try {
+                    document.execCommand('copy') ? resolve() : reject(new Error('execCommand falló'));
+                } catch (e) {
+                    reject(e);
+                } finally {
+                    document.body.removeChild(ta);
+                }
+            });
+        }
+
+        socket.on('status', (msg) => {
+            const statusDiv = document.getElementById('status');
+            statusDiv.innerText = msg;
+            statusDiv.classList.remove('copyable');
+            statusDiv.onclick = null;
+        });
+
+        // Al lanzar bien un server, el status queda clickeable para copiar el
+        // "connect ip:puerto" directo (para pegar en la consola de Quake3).
+        socket.on('server_launched', ({ connect }) => {
+            const statusDiv = document.getElementById('status');
+            const original = statusDiv.innerText;
+            statusDiv.innerText = `${original}  📋 (click para copiar "connect ${connect}")`;
+            statusDiv.classList.add('copyable');
+            statusDiv.onclick = () => {
+                const text = `connect ${connect}`;
+                copyToClipboard(text).then(() => {
+                    const prev = statusDiv.innerText;
+                    statusDiv.innerText = `✅ Copiado: ${text}`;
+                    setTimeout(() => { statusDiv.innerText = prev; }, 1800);
+                }).catch(() => {
+                    statusDiv.innerText = `${original}  (no se pudo copiar, escribí a mano: ${text})`;
+                });
+            };
+        });
+
+        socket.on('map_search_fallback', (data) => {
+            const statusDiv = document.getElementById('status');
+            statusDiv.innerHTML = `❌ Mapa "${data.mapName}" no encontrado. <br><a href="${data.url}" target="_blank" style="color:var(--acento2); font-weight:bold;">🔎 Buscar "${data.mapName}" en Google</a>`;
+        });
+    </script>
+</body>
+
+</html>

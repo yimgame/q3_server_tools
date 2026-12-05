@@ -1,0 +1,60 @@
+/* Diseño común de Q3 Server Tools: panel (:3020), launcher (:3010) y generador (:5050).
+   Cada app lo sirve en /comun/q3tools.css (carpeta comun/ del repo). */
+:root {
+  --bg: #0d0f14; --panel: #151922; --panel2: #1b2030; --borde: #262c3d; --texto: #e6e9f0; --tenue: #8b93a7;
+  --acento: #ff6a3d; --acento2: #ffb02e; --ok: #3ddc84; --mal: #ff4d5e; --info: #4db5ff;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--texto); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+a { color: var(--info); }
+
+/* barra superior compartida (la arma q3nav.js; se oculta si la app está embebida en el panel) */
+.q3-top { display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: linear-gradient(90deg, #1a0f0b, var(--bg) 60%); border-bottom: 1px solid var(--borde); flex-wrap: wrap; }
+.q3-top h1 { margin: 0; font-size: 18px; letter-spacing: .5px; white-space: nowrap; }
+.q3-top h1 span { color: var(--acento); }
+.q3-top nav { display: flex; gap: 4px; flex-wrap: wrap; }
+.q3-top nav a, .q3-top nav button { background: transparent; color: var(--tenue); border: 1px solid transparent; border-radius: 8px; padding: 7px 12px; font: inherit; cursor: pointer; text-decoration: none; }
+.q3-top nav a:hover, .q3-top nav button:hover { color: var(--texto); background: var(--panel); }
+.q3-top nav .activa { color: var(--texto); background: var(--panel2); border-color: var(--borde); box-shadow: inset 0 -2px 0 var(--acento); }
+.q3-top .derecha { margin-left: auto; color: var(--tenue); font-size: 12px; }
+html.embebido .q3-top { display: none; }
+
+.q3-main { padding: 16px; max-width: 1500px; margin: 0 auto; }
+.tarjeta { background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 14px; min-width: 0; }
+.tarjeta h3 { margin: 0 0 6px; font-size: 15px; }
+.sub { color: var(--tenue); font-size: 12px; }
+h2.seccion { font-size: 13px; margin: 18px 0 8px; color: var(--tenue); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; border: 1px solid var(--borde); }
+.pill.ok { color: var(--ok); border-color: #1f5a3a; background: #0f2a1d; }
+.pill.mal { color: var(--mal); border-color: #5a1f27; background: #2a0f14; }
+.pill.info { color: var(--info); border-color: #1f3f5a; background: #0f1e2a; }
+.pill.humano { color: var(--acento2); border-color: #5a431f; background: #2a1f0f; }
+
+/* controles */
+.q3 label, label.q3 { display: block; color: var(--tenue); font-size: 12px; margin: 10px 0 4px; text-transform: none; }
+.q3 input[type=text], .q3 input:not([type]), .q3 input[type=search], .q3 input[type=number], .q3 select, .q3 textarea {
+  width: 100%; background: var(--panel2); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 8px 10px; font: inherit; margin: 0;
+}
+.q3 input:focus, .q3 select:focus, .q3 textarea:focus { outline: none; border-color: var(--acento); }
+.q3 input[type=checkbox] { accent-color: var(--acento); width: 16px; height: 16px; }
+.q3 button, .b { background: var(--panel2); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; width: auto; margin: 0; transition: border-color .15s, background .15s; }
+.q3 button:hover, .b:hover { border-color: var(--acento); }
+.q3 button:disabled { opacity: .5; cursor: not-allowed; border-color: var(--borde); }
+.q3 button.primario, .b.primario { background: var(--acento); border-color: var(--acento); color: #1a0d08; font-weight: 700; }
+.q3 button.primario:hover, .b.primario:hover { background: #ff8259; }
+.q3 button.peligro:hover, .b.peligro:hover, .q3 button.peligro { border-color: #5a1f27; color: var(--mal); }
+.q3 button.peligro:hover { background: #2a0f14; border-color: var(--mal); }
+
+/* modales */
+.q3-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: none; align-items: flex-start; justify-content: center; z-index: 50; padding: 24px 12px; overflow: auto; }
+.q3-fondo.open { display: flex; }
+.q3-caja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; padding: 16px; position: relative; width: min(1100px, 100%); }
+.q3-cerrar { position: absolute; top: 10px; right: 12px; background: transparent !important; border: 0 !important; color: var(--tenue) !important; font-size: 20px !important; cursor: pointer; padding: 0 !important; }
+pre.log, .consola { background: #090b0f; border: 1px solid var(--borde); border-radius: 10px; padding: 10px; font: 12px/1.45 var(--mono); overflow: auto; white-space: pre-wrap; word-break: break-word; margin: 0; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--borde); border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #3a4258; }
+@media (max-width: 640px) { .q3-main { padding: 10px; } }

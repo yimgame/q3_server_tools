@@ -17,3 +17,14 @@ config.json
 __pycache__/
 *.pyc
 *.log
+
+# launcher: dependencias y datos (los datos viven en gamesrv/Quake3/launcher-data)
+node_modules/
+maps.db
+maps_db.json
+temp.zip
+launcher/public/previews/
+# generador (versión de escritorio, si alguien la arma acá)
+.venv/
+build/
+dist/
