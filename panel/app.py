@@ -4,7 +4,7 @@ Panel unificado de los servers de Quake 3 (q3_server_tools). Solo biblioteca est
 
 Solapas: Servers (estado en vivo de los 8 fijos + los bajo demanda, humanos/bots, reiniciar, next/prev),
 Launcher y Generador (las apps existentes embebidas), Watcher (estado, log, AAS generados, masters),
-FastDL (estado, pk3 servidos, prueba de descarga) y Compose (los stacks de este repo).
+FTP (pk3 entre baseq3 y la carpeta ftp, por tipo de mapa), FastDL (estado, pk3 servidos, prueba de descarga) y Compose (los stacks de este repo).
 
 Habla con Docker por el socket (montado en /var/run/docker.sock) y con los servers por UDP (getstatus / rcon).
 La rcon password se lee de la cfg de cada server (igual que el watcher): nunca está en este código.
@@ -21,6 +21,8 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+import dependencias
 
 BASE = os.environ.get("Q3_BASE", "/game")
 HOST = os.environ.get("Q3_HOST", "192.168.0.202")
@@ -158,6 +160,62 @@ def mapas_launcher():
         return {}
 
 
+_rot_cache, _info_mapas = {}, {"t": 0, "d": {}}
+
+
+def rotacion(modo):
+    """[(n, bsp), ...] de cpma/cfg-maps/nextmap_<modo>.cfg (la cadena vN que usan vstr next/prev y el watcher)."""
+    ruta = os.path.join(BASE, "cpma", "cfg-maps", f"nextmap_{modo}.cfg")
+    try:
+        mt = os.path.getmtime(ruta)
+    except OSError:
+        return []
+    c = _rot_cache.get(modo)
+    if c and c[0] == mt:
+        return c[1]
+    txt = open(ruta, errors="replace").read()
+    lista = sorted((int(n), m) for n, m in re.findall(r'^set v(\d+) "[^"\n]*?\bmap\s+([^\s;"]+)', txt, re.M))
+    _rot_cache[modo] = (mt, lista)
+    return lista
+
+
+def posicion(modo, mapa):
+    lista = rotacion(modo)
+    pos = next((n for n, m in lista if m.lower() == (mapa or "").lower()), 0)
+    return {"pos": pos, "total": len(lista)}
+
+
+def info_mapas():
+    """bsp -> {longname, levelshot} desde /api/maps del launcher (cache 10 min; si no contesta, lo último que hubo)."""
+    if time.time() - _info_mapas["t"] < 600 and _info_mapas["d"]:
+        return _info_mapas["d"]
+    try:
+        with urllib.request.urlopen(LAUNCHER_URL + "/api/maps", timeout=10) as r:
+            d = {}
+            for x in json.loads(r.read()).values():
+                b = (x.get("bsp") or "").lower()
+                if b and (b not in d or (not d[b]["levelshot"] and x.get("levelshot"))):
+                    d[b] = {"longname": x.get("longname") or "", "levelshot": x.get("levelshot") or ""}
+            _info_mapas.update(t=time.time(), d=d)
+    except Exception:
+        pass
+    return _info_mapas["d"]
+
+
+def api_rotacion(modo):
+    if modo not in FIJOS:
+        raise ValueError("modo inválido")
+    e = getstatus(FIJOS[modo][0])
+    actual = e["mapa"] if e else ""
+    info = info_mapas()
+    mapas = []
+    for n, m in rotacion(modo):
+        i = info.get(m.lower(), {})
+        mapas.append({"n": n, "bsp": m, "longname": i.get("longname") if i.get("longname") and i.get("longname") != m else "",
+                      "levelshot": LAUNCHER_URL + i["levelshot"] if i.get("levelshot") else ""})
+    return {"modo": modo, "actual": actual, "online": bool(e), **posicion(modo, actual), "mapas": mapas}
+
+
 def api_servers():
     cont = estado_containers()
     extra = mapas_launcher()
@@ -178,8 +236,9 @@ def api_servers():
             e["longname"] = info.get("longname") if info.get("longname") and info.get("longname") != e["mapa"] else ""
             e["levelshot"] = LAUNCHER_URL + info["levelshot"] if info.get("levelshot") else ""
     for modo, (p, nombre) in FIJOS.items():
+        e = datos.get(p)
         resultado["fijos"].append({"modo": modo, "container": nombre, "docker": cont.get(nombre),
-                                   "estado": datos.get(p)})
+                                   "estado": e, "rotacion": posicion(modo, e["mapa"]) if e else None})
     for p in BAJO_DEMANDA:
         if datos.get(p):
             resultado["bajo_demanda"].append({"puerto": p, "estado": datos[p]})
@@ -236,6 +295,330 @@ def api_fastdl():
                           for f in recientes], "prueba": prueba, "log": log}
 
 
+# ------------------------------------------------------------------ FTP: pk3 entre baseq3 y la carpeta ftp
+# Quake 3 carga TODOS los pk3 de baseq3 al arrancar: ioq3 corta en MAX_PAKFILES (1024) por carpeta (los que sobran,
+# en orden alfabético, ni se ven) y además lista cada pk3 cargado en el info string del server ("BIG Info string
+# length exceeded" ya aparece en los qconsole.log con ~460 pk3). Por eso la mayoría vive en ftp y el launcher
+# copia a baseq3 solo lo que hace falta. Cuentan TODOS los pk3: mapas, bots (bot-*) y modelos (md3-*) por igual.
+DIR_BASEQ3 = BASE + "/baseq3"
+DIR_FTP = BASE + "/ftp"
+DIRS_PK3 = {"baseq3": DIR_BASEQ3, "ftp": DIR_FTP}
+MAX_PAKFILES = 1024
+AVISO_PK3 = 400            # estimación: el info string empieza a desbordar cerca de ahí (observado con 464)
+PROTEGIDO_RE = re.compile(r"^pak\d+.*\.pk3$", re.I)       # pak0..pak8 del juego original: nunca se mueven
+LOG_MOVIDOS = DIR_FTP + "/_movidos-panel.txt"
+# misma idea que el generador: tourney=1v1, team=tdm; un mapa puede estar en varios tipos
+CAT_DE_TIPO = {"ctf": "ctf", "ctfs": "ctf", "cctf": "ctf", "ntf": "ctf", "ffa": "ffa", "tdm": "tdm", "team": "tdm",
+               "2v2": "tdm", "tourney": "1v1", "1v1": "1v1", "da": "1v1", "ca": "ca", "ft": "ft", "ftag": "ft",
+               "ra": "ra3", "ra3": "ra3", "arena": "ra3"}
+CATEGORIAS = [("ctf", "CTF"), ("ffa", "FFA"), ("tdm", "TDM"), ("1v1", "1v1 Duelo"), ("ca", "Clan Arena"),
+              ("ft", "Freeze Tag"), ("ra3", "Rocket Arena"), ("sin_tipo", "Mapas sin tipo"), ("bots", "Bots"),
+              ("modelos", "Modelos (md3)"), ("recursos", "Otros pk3 sin mapas")]
+_cache_mapas = {"t": 0, "d": {}}
+_lock_mover = threading.Lock()
+
+
+def mapas_por_pk3():
+    """pk3 (minúsculas) -> [(bsp, tipo)] según el índice del launcher (cache 60 s). Si no contesta, vacío."""
+    if time.time() - _cache_mapas["t"] < 60 and _cache_mapas["d"]:
+        return _cache_mapas["d"]
+    try:
+        with urllib.request.urlopen(LAUNCHER_URL + "/api/maps", timeout=10) as r:
+            filas = json.loads(r.read()).values()
+    except Exception:
+        return _cache_mapas["d"]
+    d = {}
+    for f in filas:
+        d.setdefault(f["pk3"].lower(), []).append((f["bsp"], (f.get("type") or "").lower()))
+    _cache_mapas.update(t=time.time(), d=d)
+    return d
+
+
+def en_rotacion():
+    """Mapas que usan hoy las listas de rotación de los servers (cpma/cfg-maps/*maps.cfg): moverlos rompe la rotación."""
+    res = set()
+    for f in glob.glob(BASE + "/cpma/cfg-maps/*maps.cfg"):
+        try:
+            for l in open(f, errors="replace"):
+                l = l.strip()
+                if l and not l.startswith("//") and not l.startswith("#"):
+                    res.add(l.split()[0].lower())
+        except OSError:
+            pass
+    return res
+
+
+def categorias_pk3(nombre, mapas):
+    if mapas:
+        cats = {CAT_DE_TIPO[t] for _, tipos in mapas for t in tipos.split() if t in CAT_DE_TIPO}
+        return sorted(cats) or ["sin_tipo"]
+    n = nombre.lower()
+    if re.match(r"^bot[-_( ]", n):
+        return ["bots"]
+    if re.match(r"^(md3|models?|players?|skins?)[-_ .]", n):
+        return ["modelos"]
+    return ["recursos"]
+
+
+def api_ftp():
+    por_pk3, rotacion = mapas_por_pk3(), en_rotacion()
+    vistos = {}
+    lista, cuentas = [], {u: {c: [0, set()] for c, _ in CATEGORIAS} for u in DIRS_PK3}   # ubic -> cat -> [pk3, bsp]
+    totales = {u: [0, 0] for u in DIRS_PK3}
+    for ubic, carpeta in DIRS_PK3.items():
+        try:
+            entradas = [e for e in os.scandir(carpeta) if e.is_file() and e.name.lower().endswith(".pk3")]
+        except OSError:
+            continue
+        for e in entradas:
+            mapas = por_pk3.get(e.name.lower(), [])
+            cats = categorias_pk3(e.name, mapas)
+            tam = e.stat().st_size
+            totales[ubic][0] += 1
+            totales[ubic][1] += tam
+            for c in cats:
+                cuentas[ubic][c][0] += 1
+                cuentas[ubic][c][1].update(b for b, tipos in mapas if c in {CAT_DE_TIPO.get(t) for t in tipos.split()} or c == "sin_tipo")
+            nombres = [b for b, _ in mapas]
+            previo = vistos.get(e.name.lower())
+            if previo:                         # está en las dos carpetas (copia o hardlink)
+                previo["u"] = "ambos"
+                previo["igual"] = previo.pop("_tam") == tam
+                continue
+            vistos[e.name.lower()] = {"a": e.name, "u": ubic, "mb": round(tam / 2 ** 20, 1), "c": cats, "m": len(nombres),
+                                      "ej": nombres[:5], "rot": any(b.lower() in rotacion for b in nombres),
+                                      "prot": bool(PROTEGIDO_RE.match(e.name)), "_tam": tam}
+    lista = list(vistos.values())
+    for x in lista:
+        x.pop("_tam", None)
+    lista.sort(key=lambda x: x["a"].lower())
+    return {"limite": MAX_PAKFILES, "aviso": AVISO_PK3, "launcher_ok": bool(por_pk3),
+            "totales": {u: {"pk3": t[0], "gb": round(t[1] / 2 ** 30, 2)} for u, t in totales.items()},
+            "categorias": [{"id": c, "nombre": n, **{u: {"pk3": cuentas[u][c][0], "mapas": len(cuentas[u][c][1])}
+                                                       for u in DIRS_PK3}} for c, n in CATEGORIAS],
+            "pk3": lista}
+
+
+def mover_pk3(archivos, destino):
+    """Mueve pk3 entre baseq3 y ftp. Nunca pisa, nunca sale de esas dos carpetas, no toca pak0-8."""
+    if destino not in DIRS_PK3 or not isinstance(archivos, list):
+        raise ValueError("pedido inválido")
+    origen = "ftp" if destino == "baseq3" else "baseq3"
+    movidos, saltados = [], []
+    with _lock_mover:
+        cupo = MAX_PAKFILES - sum(1 for f in os.listdir(DIR_BASEQ3) if f.lower().endswith(".pk3")) if destino == "baseq3" else None
+        for nombre in archivos[:600]:
+            src, dst = os.path.join(DIRS_PK3[origen], str(nombre)), os.path.join(DIRS_PK3[destino], str(nombre))
+            if os.path.basename(str(nombre)) != nombre or not nombre.lower().endswith(".pk3"):
+                saltados.append([nombre, "nombre inválido"])
+            elif PROTEGIDO_RE.match(nombre):
+                saltados.append([nombre, "pk3 base del juego, no se mueve"])
+            elif not os.path.isfile(src):
+                saltados.append([nombre, f"no está en {origen}"])
+            elif os.path.exists(dst):
+                if destino == "ftp" and os.path.getsize(src) == os.path.getsize(dst):
+                    os.remove(src)              # ya hay una copia idéntica en ftp: alcanza con sacarlo de baseq3
+                    movidos.append(nombre)
+                else:
+                    saltados.append([nombre, f"ya existe en {destino}" + ("" if destino == "baseq3" else " con otro tamaño")])
+            elif cupo is not None and cupo <= 0:
+                saltados.append([nombre, f"baseq3 llegó al máximo de {MAX_PAKFILES} pk3"])
+            else:
+                try:
+                    os.rename(src, dst)
+                except OSError:
+                    import shutil
+                    shutil.move(src, dst)
+                movidos.append(nombre)
+                if cupo is not None:
+                    cupo -= 1
+        if movidos:
+            try:
+                with open(LOG_MOVIDOS, "a", encoding="utf-8") as lg:
+                    cuando = time.strftime("%Y-%m-%d %H:%M:%S")
+                    lg.writelines(f"{origen}/{n} -> {destino}/{n}  # {cuando}\n" for n in movidos)
+            except OSError:
+                pass
+    return {"ok": True, "movidos": movidos, "saltados": saltados,
+            "mensaje": f"{len(movidos)} pk3 → {destino}" + (f" ({len(saltados)} omitidos)" if saltados else "")}
+
+
+# ------------------------------------------------------------------ carpeta de juego por modo (fs_homepath)
+# Cada server corre con fs_basepath = base mínima compartida (gamesrv/q3: pk3 del juego y de CPMA) y fs_homepath =
+# instances/srv_<modo> (la misma carpeta de siempre: logs, stats y estado del watcher no se mueven), cuyo baseq3/ tiene
+# SOLO los pk3 de ese modo como enlaces simbólicos relativos a la biblioteca (ftp y baseq3). La cfg viva de cpma
+# (cfg, cfg-maps, ...) se enlaza desde /game/cpma. "prueba" arma en modes/<modo> (server de prueba :27970).
+#
+# Límite de pk3 (ver README, "Límite de pk3 y sv_pure"): los servers corren con sv_pure 0 (cpma/cfg), así que la
+# lista de pk3 NO viaja en el systeminfo y el único techo es MAX_PAKFILES = 1024 por carpeta. Con sv_pure 1 el
+# systeminfo (tope 8192 bytes) lleva checksum + nombre de cada pk3 (~35 bytes c/u) y desborda cerca de 220 pk3
+# ("BIG Info string length exceeded" -> clientes pateados como impuros): si se vuelve a pure 1, bajar esto a ~200.
+DIR_MODOS = BASE + "/modes"
+DIR_INSTANCIAS = BASE + "/instances"
+LIMITE_PK3 = int(os.environ.get("Q3_LIMITE_PK3", "900"))      # total cargado por server: base + carpeta del modo
+# Otro techo, del juego (qagame): MAX_ARENAS = 1024 fichas de arena (scripts/*.arena de cada pk3); las que sobran se
+# ignoran ("Max infos exceeded") y esos mapas quedan sin ficha (los bots usan datos de ahí). Se deja margen.
+LIMITE_ARENAS = int(os.environ.get("Q3_LIMITE_ARENAS", "1000"))
+# modo -> (categorías de mapas, listas obligatorias (la rotación), listas que suben la prioridad) en cpma/cfg-maps
+MODOS = {
+    "ffa": (["ffa"], ["nextmap_ffa.cfg"], ["ffamaps.txt"]),
+    "1v1": (["1v1"], ["nextmap_1v1.cfg"], ["1v1maps.txt", "tourneymaps.txt"]),
+    "2v2": (["tdm"], ["nextmap_2v2.cfg"], ["2v2maps.txt"]),
+    "tdm": (["tdm"], ["nextmap_tdm.cfg", "tdmmaps.cfg"], ["tdmmaps.txt", "teammaps.txt"]),
+    "ctf": (["ctf"], ["nextmap_ctf.cfg", "ctfmaps.cfg"], ["ctfmaps.txt"]),
+    "ca": (["ca"], ["nextmap_ca.cfg"], ["camaps.txt"]),
+    "ft": (["ft"], ["nextmap_ft.cfg"], []),
+    "ra3": (["ra3"], ["nextmap_ra3.cfg"], ["ra3maps.txt"]),
+}
+SIEMPRE_CATS = {"bots", "modelos", "recursos"}   # los de baseq3 entran en todos los modos (hoy los tienen todos)
+CPMA_COMPARTIDO = ["cfg", "cfg-maps", "cfg-ra3", "modes", "motd.txt", "default.cfg", "z-gfxdef.cfg"]
+# sueltos de baseq3 que usa el server: maps/ (los .aas que genera el watcher, .bsp sueltos), scripts/ (bots y arenas)
+BASEQ3_COMPARTIDO = ["maps", "scripts", "botfiles"]
+# Base mínima compartida (gamesrv/q3, montada solo lectura): lo que ya está ahí no se enlaza en el modo.
+# Ahí van los pk3 del juego y del mod (pak0-8, map_cpm*, z-cpma-pak153, ...): sin map_cpm2.pk3 el server se cae
+# al cargar el primer mapa ("map_cpm2.pk3 is missing or corrupt").
+BASE_MIN = os.environ.get("Q3_BASE_MIN", "/q3")
+_lock_armar = threading.Lock()
+
+
+def mapas_de_lista(archivo):
+    """Mapas de una lista de cpma/cfg-maps: nextmap_*.cfg (cadena de `map X`) o una por línea (mapa [min max ...])."""
+    try:
+        txt = open(os.path.join(BASE, "cpma", "cfg-maps", archivo), errors="replace").read()
+    except OSError:
+        return []
+    if archivo.startswith("nextmap_") or archivo.endswith("-server-gemini.cfg"):
+        txt = re.sub(r"//[^\n]*", "", txt)
+        return [m.lower() for m in re.findall(r"\bmap\s+([^\s;\"']+)", txt)]
+    return [l.split()[0].lower() for l in txt.splitlines()
+            if l.strip() and not l.lstrip().startswith(("#", "//"))]
+
+
+def carpeta_modo(modo, donde):
+    return os.path.join(DIR_MODOS, modo) if donde == "prueba" else os.path.join(DIR_INSTANCIAS, "srv_" + modo)
+
+
+def armar_modo(modo, simular=False, donde="prueba"):
+    if modo not in MODOS:
+        raise ValueError(f"modo desconocido: {modo}")
+    if donde not in ("prueba", "server"):
+        raise ValueError("donde tiene que ser prueba o server")
+    if not os.path.isdir(os.path.join(BASE_MIN, "baseq3")):
+        raise ValueError(f"no está la base mínima en {BASE_MIN}/baseq3 (falta el montaje en el compose)")
+    cats, obligatorias, preferidas = MODOS[modo]
+    base_pk3 = dependencias.pk3s(os.path.join(BASE_MIN, "baseq3")) + dependencias.pk3s(os.path.join(BASE_MIN, "cpma"))
+    en_base = {os.path.basename(r).lower() for r in base_pk3}
+    info = {p["a"].lower(): p for p in api_ftp()["pk3"] if not p["prot"] and p["a"].lower() not in en_base}
+
+    def ruta(p):                                      # ftp primero; ojo, el mismo nombre puede variar en mayúsculas
+        for d in ((DIR_FTP, DIR_BASEQ3) if p["u"] in ("ftp", "ambos") else (DIR_BASEQ3,)):
+            if os.path.exists(os.path.join(d, p["a"])):
+                return os.path.join(d, p["a"])
+        return os.path.join(DIR_BASEQ3, p["a"])
+
+    pk3_de_mapa = {}                                  # bsp -> [pk3], el de baseq3 primero (es el que se usa hoy)
+    for pk3, mapas in mapas_por_pk3().items():
+        if pk3 in info:
+            for bsp, _ in mapas:
+                pk3_de_mapa.setdefault(bsp.lower(), []).append(pk3)
+    for v in pk3_de_mapa.values():
+        v.sort(key=lambda k: (info[k]["u"] == "ftp", k))
+    mapas_base = set()
+    for r in base_pk3:
+        mapas_base |= {os.path.basename(n)[:-4].lower() for n in dependencias.indexar(r)[1]}
+
+    elegidos, motivo = [], {}
+
+    def sumar(pk3, por):
+        if pk3 not in motivo:
+            motivo[pk3] = por
+            elegidos.append(pk3)
+
+    for k, p in sorted(info.items()):
+        if p["u"] != "ftp" and SIEMPRE_CATS & set(p["c"]):
+            sumar(k, "siempre")
+    # obligatorio: la rotación y el mapa con el que arranca la cfg del server (puede no estar en la rotación)
+    rotacion = [m for a in obligatorias + [f"../cfg/yimq3a-cpma-{modo}-server-gemini.cfg"] for m in mapas_de_lista(a)]
+    sin_pk3 = sorted({m for m in rotacion if m not in mapas_base and m not in pk3_de_mapa})
+    for m in rotacion:
+        if m in pk3_de_mapa and m not in mapas_base:
+            sumar(pk3_de_mapa[m][0], "rotación")
+    biblioteca = [r for r in dependencias.pk3s(DIR_BASEQ3) + dependencias.pk3s(DIR_FTP)
+                  if not PROTEGIDO_RE.match(os.path.basename(r))]
+    dep = dependencias.resolver([ruta(info[k]) for k in elegidos], base_pk3, biblioteca)
+    fijos = len(elegidos) + len(dep["agregar"])
+    # relleno: mapas de las listas del modo, después los del tipo que están en baseq3, después los de ftp
+    extra = []
+    for m in (m for a in preferidas for m in mapas_de_lista(a)):
+        if m in pk3_de_mapa and m not in mapas_base:
+            extra.append(pk3_de_mapa[m][0])
+    tipo = [k for k, p in info.items() if set(cats) & set(p["c"])]
+    extra += sorted(tipo, key=lambda k: (info[k]["u"] == "ftp", -info[k]["m"], k))
+    extra = [k for k in dict.fromkeys(extra) if k not in motivo]
+    cupo = LIMITE_PK3 - len(base_pk3) - fijos
+    relleno = extra[:max(0, int(cupo * 0.9))]         # 10% de margen para las dependencias del relleno
+    while True:
+        rutas = [ruta(info[k]) for k in elegidos + relleno]
+        dep = dependencias.resolver(rutas, base_pk3, biblioteca)
+        total = len(base_pk3) + len(rutas) + len(dep["agregar"])
+        n_arenas = dependencias.contar_arenas(base_pk3 + rutas + dep["agregar"])
+        if (total <= LIMITE_PK3 and n_arenas <= LIMITE_ARENAS) or not relleno:
+            break
+        sobran = max(total - LIMITE_PK3, 0)
+        if n_arenas > LIMITE_ARENAS:                  # sacar del final del relleno hasta cubrir las arenas que sobran
+            exceso, k = n_arenas - LIMITE_ARENAS, 0
+            for x in reversed(relleno):
+                k += 1
+                exceso -= sum(dependencias.arenas(ruta(info[x])).values())
+                if exceso <= 0:
+                    break
+            sobran = max(sobran, k)
+        relleno = relleno[:-sobran]
+    for k in relleno:
+        motivo[k] = "relleno"
+    rutas += dep["agregar"]
+    destino = carpeta_modo(modo, donde)
+    dbase, dcpma = os.path.join(destino, "baseq3"), os.path.join(destino, "cpma")
+    cuenta = {}
+    for v in motivo.values():
+        cuenta[v] = cuenta.get(v, 0) + 1
+    resumen = {"modo": modo, "donde": donde, "carpeta": destino, "pk3": len(rutas), "base": len(base_pk3),
+               "total_cargado": len(base_pk3) + len(rutas), "limite": LIMITE_PK3,
+               "arenas": n_arenas, "limite_arenas": LIMITE_ARENAS,
+               "por_motivo": {**cuenta, "dependencia": len(dep["agregar"])},
+               "mapas_rotacion": len(set(rotacion)), "rotacion_sin_pk3": sin_pk3,
+               "tipo_disponibles": len(tipo), "tipo_afuera": len([k for k in tipo if k not in motivo]),
+               "mb": round(sum(os.path.getsize(r) for r in rutas) / 2 ** 20),
+               "mapas_con_faltantes": len(dep["sin_origen"])}
+    if total > LIMITE_PK3 or n_arenas > LIMITE_ARENAS:
+        resumen["aviso"] = (f"supera el límite ({total}/{LIMITE_PK3} pk3, {n_arenas}/{LIMITE_ARENAS} arenas) "
+                            "aun sin relleno: achicar la rotación")
+    if simular:
+        return resumen
+    with _lock_armar:
+        os.makedirs(dbase, exist_ok=True)
+        os.makedirs(dcpma, exist_ok=True)
+        for f in os.scandir(dbase):                   # rehacer: solo se borran enlaces, nunca archivos reales
+            if f.is_symlink():
+                os.remove(f.path)
+        for origen in rutas:
+            enlace = os.path.join(dbase, os.path.basename(origen))
+            if not os.path.lexists(enlace):
+                os.symlink(os.path.relpath(origen, dbase), enlace)
+        for sub, nombres, carpeta in (("cpma", CPMA_COMPARTIDO, dcpma), ("baseq3", BASEQ3_COMPARTIDO, dbase)):
+            for nombre in nombres:
+                vivo, enlace = os.path.join(BASE, sub, nombre), os.path.join(carpeta, nombre)
+                if os.path.exists(vivo) and not os.path.lexists(enlace):
+                    os.symlink(os.path.relpath(vivo, carpeta), enlace)
+        with open(os.path.join(destino, "_dependencias.json"), "w", encoding="utf-8") as f:   # detalle para revisar
+            json.dump({**resumen, "dependencias": dep["cubre"], "sin_origen": dep["sin_origen"],
+                       "pk3": {os.path.basename(r): motivo.get(os.path.basename(r).lower(), "dependencia") for r in rutas}},
+                      f, ensure_ascii=False, indent=1)
+    return {"ok": True, **resumen,
+            "mensaje": f"{modo}: {len(rutas)} pk3 enlazados en {os.path.relpath(dbase, BASE)} "
+                       f"({len(base_pk3) + len(rutas)}/{LIMITE_PK3} cargados con la base)"}
+
+
 def api_compose():
     archivos = sorted(glob.glob(REPO + "/docker-compose.yml") + glob.glob(REPO + "/stacks/*.yml"))
     return [{"archivo": os.path.relpath(f, REPO), "texto": open(f, errors="replace").read()} for f in archivos]
@@ -264,8 +647,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(api_watcher())
             if ruta == "/api/fastdl":
                 return self._json(api_fastdl())
+            if ruta == "/api/ftp":
+                return self._json(api_ftp())
             if ruta == "/api/compose":
                 return self._json(api_compose())
+            if ruta == "/api/rotacion":
+                return self._json(api_rotacion(parse_qs(urlparse(self.path).query).get("modo", [""])[0]))
         except Exception as e:
             return self._json({"error": str(e)}, 500)
         archivo = "index.html" if ruta in ("/", "/index.html") else None
@@ -290,10 +677,21 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "ese container no se reinicia desde acá"}, 400)
                 docker("POST", f"/containers/{nombre}/restart?t=5")
                 return self._json({"ok": True, "mensaje": f"{nombre} reiniciado"})
+            if u.path == "/api/ftp/mover":
+                largo = int(self.headers.get("Content-Length") or 0)
+                cuerpo = json.loads(self.rfile.read(min(largo, 1_000_000)) or b"{}")
+                return self._json(mover_pk3(cuerpo.get("archivos"), cuerpo.get("destino")))
+            if u.path == "/api/modos/armar":
+                return self._json(armar_modo(q.get("modo", ""), q.get("simular") == "1", q.get("donde", "prueba")))
             if u.path == "/api/mapa":
                 modo, accion = q.get("modo", ""), q.get("accion", "")
                 comandos = {"siguiente": "vstr next", "anterior": "vstr prev", "volver": "vstr volver",
                             "reiniciar": "map_restart"}
+                if modo in FIJOS and accion == "ir":            # salto directo al mapa N de la rotación
+                    n = int(q.get("n", "0") or 0)
+                    if n not in {x for x, _ in rotacion(modo)}:
+                        return self._json({"error": "ese número no está en la rotación"}, 400)
+                    return self._json({"ok": True, "respuesta": rcon(modo, f"vstr v{n}")})
                 if modo not in FIJOS or accion not in comandos:
                     return self._json({"error": "pedido inválido"}, 400)
                 return self._json({"ok": True, "respuesta": rcon(modo, comandos[accion])})

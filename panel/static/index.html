@@ -60,6 +60,24 @@
   h2 { font-size: 15px; margin: 18px 0 8px; color: var(--tenue); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; }
   #toast { position: fixed; bottom: 16px; right: 16px; background: var(--panel2); border: 1px solid var(--borde); border-radius: 10px; padding: 10px 14px; display: none; max-width: 420px; z-index: 9; }
   details summary { cursor: pointer; padding: 8px 0; }
+  button.rot { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid #1f3f5a; background: #0f1e2a; color: var(--info); font: 12px system-ui, sans-serif; cursor: pointer; }
+  button.rot:hover { border-color: var(--info); }
+  button.rot b { font-family: var(--mono); color: var(--texto); }
+  #rot-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: none; align-items: flex-start; justify-content: center; z-index: 8; padding: 24px 12px; overflow: auto; }
+  #rot-caja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; width: min(1100px, 100%); padding: 16px; position: relative; }
+  #rot-caja h3 { margin: 0 34px 10px 0; font-size: 16px; }
+  #rot-cerrar { position: absolute; top: 10px; right: 12px; background: transparent; border: 0; color: var(--tenue); font-size: 20px; cursor: pointer; }
+  #rot-actual { display: flex; gap: 12px; align-items: center; background: #0f2a1d; border: 1px solid #1f5a3a; border-radius: 10px; padding: 8px; margin-bottom: 12px; }
+  #rot-actual img, #rot-actual .sin { width: 120px; height: 68px; object-fit: cover; border-radius: 6px; background: #0a0c10; flex: none; }
+  #rot-buscar { background: var(--panel2); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; width: min(320px, 100%); }
+  .rot-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; margin-top: 10px; }
+  .rot-mapa { background: var(--panel2); border: 1px solid var(--borde); border-radius: 10px; overflow: hidden; cursor: pointer; text-align: center; }
+  .rot-mapa:hover { border-color: var(--acento); }
+  .rot-mapa.ya { border-color: var(--ok); cursor: default; }
+  .rot-mapa img, .rot-mapa .sin { width: 100%; height: 92px; object-fit: cover; display: block; background: #0a0c10; }
+  .rot-mapa .sin { display: flex; align-items: center; justify-content: center; color: var(--tenue); font-size: 11px; }
+  .rot-mapa .t { padding: 5px 6px 6px; font-size: 12px; line-height: 1.25; }
+  .rot-mapa .t small { display: block; color: var(--tenue); font: 10px var(--mono); margin-top: 2px; }
   @media (max-width: 640px) { main { padding: 10px; } .marco { height: 75vh; } }
 </style>
 </head>
@@ -71,6 +89,7 @@
     <button data-s="launcher">🚀 Launcher</button>
     <button data-s="generador">🗺️ Generador</button>
     <button data-s="watcher">👁️ Watcher</button>
+    <button data-s="ftp">📂 FTP</button>
     <button data-s="fastdl">📦 FastDL</button>
     <button data-s="compose">🧩 Compose</button>
   </nav>
@@ -104,6 +123,23 @@
     <pre class="log" id="watcher-log"></pre>
   </section>
 
+  <section class="solapa" id="s-ftp">
+    <div class="resumen" id="ftp-resumen"></div>
+    <p class="sub" style="white-space:normal">Quake 3 carga <b>todos</b> los pk3 de baseq3 al arrancar (mapas, bots y modelos cuentan igual): el máximo es 1024 por carpeta y antes aparece el error <i>BIG Info string length exceeded</i>. Lo que no se usa vive en <b>ftp</b>; el launcher copia a baseq3 lo que necesita. Tocá un tipo para filtrar.</p>
+    <div class="grilla" id="ftp-cats" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr))"></div>
+    <div class="barra-marco" style="margin-top:14px">
+      <span><input id="ftp-buscar" placeholder="buscar pk3 o mapa…" style="background:var(--panel);color:var(--texto);border:1px solid var(--borde);border-radius:8px;padding:6px 10px">
+        <select id="ftp-ubic" style="background:var(--panel);color:var(--texto);border:1px solid var(--borde);border-radius:8px;padding:6px"><option value="">baseq3 + ftp</option><option value="baseq3">solo baseq3</option><option value="ftp">solo ftp</option></select>
+        <span id="ftp-filtro" class="sub"></span></span>
+      <span class="botones"><button class="b" onclick="ftpSel(true)">☑ Seleccionar visibles</button><button class="b" onclick="ftpSel(false)">☐ Nada</button>
+        <button class="b" onclick="ftpMoverSel('baseq3')">⬅ Seleccionados a baseq3</button><button class="b" onclick="ftpMoverSel('ftp')">Seleccionados a ftp ➡</button>
+        <select id="armar-modo" title="Modo a armar"><option value="ctf">CTF</option><option value="ffa">FFA</option><option value="1v1">1V1</option><option value="2v2">2V2</option><option value="tdm">TDM</option><option value="ca">CA</option><option value="ft">FT</option><option value="ra3">RA3</option></select>
+        <button class="b" onclick="armarModo('prueba')" title="Arma modes/&lt;modo&gt;/baseq3 (server de prueba :27970)">🧱 Armar prueba</button>
+        <button class="b" onclick="armarModo('server')" title="Arma instances/srv_&lt;modo&gt;/baseq3: la carpeta que usa el server real (aplica al reiniciarlo)">🧱 Armar server</button></span>
+    </div>
+    <table id="ftp-tabla"></table>
+  </section>
+
   <section class="solapa" id="s-fastdl">
     <div class="resumen" id="fastdl-resumen"></div>
     <div class="grilla">
@@ -119,6 +155,15 @@
     <div id="compose"></div>
   </section>
 </main>
+<div id="rot-fondo" onclick="if (event.target === this) cerrarRot()">
+  <div id="rot-caja">
+    <button id="rot-cerrar" onclick="cerrarRot()" title="cerrar">✕</button>
+    <h3 id="rot-titulo">Rotación de mapas</h3>
+    <div id="rot-actual"></div>
+    <div class="barra-marco"><span>Siguen en la ronda — click para saltar ahora</span><input id="rot-buscar" placeholder="buscar mapa o número…"></div>
+    <div class="rot-grilla" id="rot-grilla"></div>
+  </div>
+</div>
 <div id="toast"></div>
 <script>
 const $ = (s) => document.querySelector(s);
@@ -150,13 +195,13 @@ function conectar(boton, puerto) {
   copiar(texto).then(() => { toast(`📋 Copiado: ${texto} — pegalo en la consola del juego (tecla ~)`); boton.querySelector(".copiar").textContent = "✅ copiado"; setTimeout(() => boton.querySelector(".copiar").textContent = "📋 copiar", 1800); })
     .catch((e) => toast("✖ " + e.message));
 }
-function tarjetaServer(titulo, sub, e, docker, botones) {
+function tarjetaServer(titulo, sub, e, docker, botones, rot) {
   const jug = e ? e.jugadores.map((j) => `<span class="${j.bot ? "" : "h"}" title="${j.bot ? "bot" : "humano · ping " + j.ping}">${j.bot ? "🤖" : "👤"} ${esc(j.nombre)} <b>${j.score}</b></span>`).join("") : "";
   return `<div class="tarjeta">
     ${e && e.levelshot ? `<div class="shot" style="background-image:url('${esc(e.levelshot)}')"></div>` : ""}
     <h3>${esc(titulo)} ${pillDocker(docker)} ${e && e.humanos ? `<span class="pill humano">${e.humanos} humano${e.humanos > 1 ? "s" : ""}</span>` : ""}</h3>
     <div class="sub">${esc(sub)}</div>
-    ${e ? `<div class="mapa">${esc(e.mapa)}${e.longname ? `<small>${esc(e.longname)}</small>` : ""}</div>
+    ${e ? `<div class="mapa">${esc(e.mapa)}${e.longname ? `<small>${esc(e.longname)}</small>` : ""}</div>${rot || ""}
       <button class="conectar" onclick="conectar(this, ${e.puerto})" title="Copia el comando para pegar en la consola del juego"><b>🔌 Conectar</b> connect ${esc(host)}:${e.puerto}<span class="copiar">📋 copiar</span></button>
       <div class="sub">${e.jugadores.length}/${e.max} jugadores · ${e.bots} bots · responde en ${e.respuesta_ms} ms</div>
       <div class="jug">${jug || '<span>vacío</span>'}</div>` : `<div class="mapa" style="color:var(--mal)">no responde</div>`}
@@ -172,7 +217,8 @@ async function cargarServers() {
       <button class="b" onclick="mapa('${s.modo}','siguiente')">Siguiente ⏭</button>
       <button class="b" onclick="mapa('${s.modo}','volver')" title="vuelve al mapa de antes">↩ Volver</button>
       <button class="b peligro" onclick="reiniciar('${s.container}')">⟳ Reiniciar</button>`;
-    return tarjetaServer(NOMBRES[s.modo] || s.modo, `${s.container} · puerto ${e ? e.puerto : ""}${e ? " · " + e.host : ""}`, e, s.docker, b);
+    const r = s.rotacion, rot = r && r.total ? `<button class="rot" onclick="abrirRot('${s.modo}')" title="Ver la rotación y saltar a otro mapa">🗺️ Mapa <b>${r.pos || "?"}/${r.total}</b>${r.pos ? "" : " · fuera de la lista"}</button>` : "";
+    return tarjetaServer(NOMBRES[s.modo] || s.modo, `${s.container} · puerto ${e ? e.puerto : ""}${e ? " · " + e.host : ""}`, e, s.docker, b, rot);
   }).join("");
   $("#grilla-demanda").innerHTML = d.bajo_demanda.length ? d.bajo_demanda.map((s) => tarjetaServer(s.estado.host || ("puerto " + s.puerto), "puerto " + s.puerto, s.estado, { estado: "running", detalle: "lanzado por el launcher" }, "")).join("")
     : `<div class="sub">Ninguno corriendo. Se lanzan desde la solapa Launcher.</div>`;
@@ -208,12 +254,75 @@ async function cargarFastdl() {
   $("#fastdl-log").textContent = d.log.join("\n") || "(sin descargas en el log reciente)";
 }
 
+let FTP = null, ftpCat = "", ftpSelec = new Set();
+async function cargarFtp() {
+  FTP = await api("/api/ftp");
+  const t = FTP.totales, b = t.baseq3.pk3, pct = Math.min(100, b / FTP.limite * 100), color = b >= FTP.limite * 0.9 ? "var(--mal)" : b >= FTP.aviso ? "var(--acento2)" : "var(--ok)";
+  $("#ftp-resumen").innerHTML = `
+    <div class="tarjeta" style="min-width:260px"><div class="sub">pk3 en baseq3 (máx. ${FTP.limite})</div><div class="num" style="color:${color}">${b}</div>
+      <div style="height:6px;background:var(--panel2);border-radius:4px;margin-top:6px"><div style="height:6px;width:${pct}%;background:${color};border-radius:4px"></div></div>
+      <div class="sub">${b >= FTP.aviso ? "⚠ zona de riesgo (info string de ~" + FTP.aviso + "+)" : "holgado"} · ${t.baseq3.gb} GB</div></div>
+    <div class="tarjeta"><div class="sub">pk3 en ftp</div><div class="num">${t.ftp.pk3}</div><div class="sub">${t.ftp.gb} GB</div></div>
+    ${FTP.launcher_ok ? "" : '<div class="tarjeta"><div class="sub" style="color:var(--mal)">El launcher no contesta: sin tipos de mapa (se clasifica solo por nombre)</div></div>'}`;
+  $("#ftp-cats").innerHTML = FTP.categorias.map((c) => `<div class="tarjeta" style="cursor:pointer;padding:10px 12px;${ftpCat === c.id ? "border-color:var(--acento)" : ""}" onclick="ftpFiltrar('${c.id}')">
+    <b>${esc(c.nombre)}</b><div class="sub">baseq3: <b style="color:var(--texto)">${c.baseq3.mapas}</b> mapas · ${c.baseq3.pk3} pk3</div><div class="sub">ftp: <b style="color:var(--texto)">${c.ftp.mapas}</b> mapas · ${c.ftp.pk3} pk3</div></div>`).join("");
+  ftpTabla();
+}
+function ftpFiltrar(id) { ftpCat = ftpCat === id ? "" : id; ftpSelec.clear(); cargarFtp(); }
+function ftpVisibles() {
+  const q = $("#ftp-buscar").value.trim().toLowerCase(), u = $("#ftp-ubic").value;
+  return FTP.pk3.filter((p) => (!ftpCat || p.c.includes(ftpCat)) && (!u || p.u === u) && (!q || p.a.toLowerCase().includes(q) || p.ej.some((m) => m.toLowerCase().includes(q))));
+}
+function ftpTabla() {
+  const v = ftpVisibles(), MAX = 300;
+  $("#ftp-filtro").textContent = `${v.length} pk3${ftpCat ? " · " + ftpCat : ""}${v.length > MAX ? ` (se muestran ${MAX}, afiná el filtro)` : ""} · ${ftpSelec.size} seleccionados`;
+  $("#ftp-tabla").innerHTML = `<tr><th></th><th>pk3</th><th>MB</th><th>Mapas</th><th>Tipos</th><th>Ubicación</th><th></th></tr>` + v.slice(0, MAX).map((p) => {
+    const dest = p.u === "ftp" ? "baseq3" : "ftp";
+    return `<tr><td><input type="checkbox" ${ftpSelec.has(p.a) ? "checked" : ""} ${p.prot ? "disabled" : ""} data-a="${esc(p.a)}" onchange="ftpToggle(this)"></td>
+      <td class="mono">${esc(p.a)}${p.rot ? ' <span class="pill humano" title="Hay un mapa de este pk3 en la rotación de un server fijo">en rotación</span>' : ""}</td><td>${p.mb}</td>
+      <td class="sub" title="${esc(p.ej.join(", "))}">${p.m ? p.m + " · " + esc(p.ej.slice(0, 3).join(", ")) : "—"}</td><td>${p.c.map((c) => `<span class="pill info">${c}</span>`).join(" ")}</td>
+      <td><span class="pill ${p.u === "baseq3" ? "ok" : ""}">${p.u}</span></td>
+      <td>${p.prot ? "🔒" : `<button class="b" data-a="${esc(p.a)}" onclick="ftpMover([this.dataset.a], '${dest}')">${dest === "baseq3" ? "⬅ a baseq3" : "a ftp ➡"}</button>`}</td></tr>`;
+  }).join("");
+}
+function ftpToggle(cb) { cb.checked ? ftpSelec.add(cb.dataset.a) : ftpSelec.delete(cb.dataset.a); ftpTabla(); }
+function ftpSel(si) { ftpSelec.clear(); if (si) ftpVisibles().slice(0, 300).forEach((p) => p.prot || ftpSelec.add(p.a)); ftpTabla(); }
+function ftpMoverSel(dest) {
+  const mover = FTP.pk3.filter((p) => ftpSelec.has(p.a) && p.u !== dest).map((p) => p.a);
+  if (!mover.length) return toast("No hay seleccionados que mover a " + dest);
+  ftpMover(mover, dest);
+}
+async function ftpMover(archivos, dest) {
+  const rot = FTP.pk3.filter((p) => archivos.includes(p.a) && p.rot).length;
+  const aviso = dest === "ftp" && rot ? `
+
+⚠ ${rot} tiene mapas en la rotación de un server fijo: ese server no va a poder cargarlos.` : "";
+  if (archivos.length > 1 || aviso) if (!confirm(`¿Mover ${archivos.length} pk3 a ${dest}?${aviso}`)) return;
+  try { const d = await api("/api/ftp/mover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archivos, destino: dest }) });
+    toast("✔ " + d.mensaje + (d.saltados.length ? " — " + d.saltados.slice(0, 3).map((s) => s[0] + ": " + s[1]).join("; ") : "")); ftpSelec.clear(); cargarFtp(); }
+  catch (e) { toast("✖ " + e.message); }
+}
+async function armarModo(donde) {
+  const modo = document.getElementById("armar-modo").value;
+  try { toast("Calculando " + modo + " (puede tardar ~1 min la primera vez)...");
+    const s = await api(`/api/modos/armar?modo=${modo}&donde=${donde}&simular=1`, { method: "POST" });
+    const motivos = Object.entries(s.por_motivo).map(([k, v]) => `${k} ${v}`).join(", ");
+    const msj = `Armar ${s.carpeta}/baseq3 (${donde})\n\n${s.pk3} pk3 enlazados (${motivos}), ${s.mb} MB.\n` +
+      `Cargados con la base: ${s.total_cargado} / ${s.limite}.\nRotación: ${s.mapas_rotacion} mapas` +
+      (s.rotacion_sin_pk3.length ? ` (sin pk3: ${s.rotacion_sin_pk3.join(", ")})` : "") +
+      `.\nDel tipo quedan en la biblioteca sin entrar: ${s.tipo_afuera}.` + (s.aviso ? `\n\n⚠ ${s.aviso}` : "") +
+      `\n\nSolo enlaces: no copia ni borra pk3.` + (donde === "server" ? " Aplica cuando se reinicia el server con la base mínima." : "");
+    if (!confirm(msj)) return;
+    const d = await api(`/api/modos/armar?modo=${modo}&donde=${donde}`, { method: "POST" }); toast("✔ " + d.mensaje);
+  } catch (e) { toast("✖ " + e.message); }
+}
+
 async function cargarCompose() {
   const d = await api("/api/compose");
   $("#compose").innerHTML = d.map((f, i) => `<details class="tarjeta" style="margin-bottom:10px" ${i === 0 ? "open" : ""}><summary><b>${esc(f.archivo)}</b></summary><pre class="log">${esc(f.texto)}</pre></details>`).join("");
 }
 
-const CARGAS = { servers: cargarServers, watcher: cargarWatcher, fastdl: cargarFastdl, compose: cargarCompose };
+const CARGAS = { servers: cargarServers, watcher: cargarWatcher, ftp: cargarFtp, fastdl: cargarFastdl, compose: cargarCompose };
 async function refrescar() {
   const f = CARGAS[actual]; if (!f) return;
   try { await f(); $("#reloj").textContent = "actualizado " + new Date().toLocaleTimeString("es-AR"); }
@@ -238,6 +347,38 @@ async function mapa(modo, accion) {
   try { await api(`/api/mapa?modo=${modo}&accion=${accion}`, { method: "POST" }); toast(`✔ ${NOMBRES[modo]}: ${accion}`); setTimeout(refrescar, 2500); }
   catch (e) { toast("✖ " + e.message); }
 }
+// ---- rotación: lista completa en el orden de la cadena vN, empezando por el que sigue al actual
+let ROT = null;
+const imgMapa = (m) => m.levelshot ? `<img loading="lazy" src="${esc(m.levelshot)}" alt="">` : `<div class="sin">sin miniatura</div>`;
+async function abrirRot(modo) {
+  $("#rot-fondo").style.display = "flex"; $("#rot-grilla").innerHTML = '<div class="sub">cargando…</div>'; $("#rot-buscar").value = "";
+  $("#rot-titulo").textContent = `Rotación de mapas — ${NOMBRES[modo] || modo}`;
+  try { ROT = await api(`/api/rotacion?modo=${encodeURIComponent(modo)}`); pintarRot(); }
+  catch (e) { $("#rot-grilla").innerHTML = `<div class="sub" style="color:var(--mal)">${esc(e.message)}</div>`; }
+}
+function cerrarRot() { $("#rot-fondo").style.display = "none"; ROT = null; }
+function pintarRot() {
+  const d = ROT, act = d.mapas.find((m) => m.n === d.pos) || { bsp: d.actual, longname: "", levelshot: "" };
+  $("#rot-actual").innerHTML = `${act.levelshot ? `<img src="${esc(act.levelshot)}" alt="">` : '<div class="sin"></div>'}
+    <div><b>Ahora jugando:</b> ${esc(act.longname || act.bsp || "?")} <span class="sub">(${esc(d.actual)})</span>
+    <div class="sub">Mapa <b style="color:var(--texto)">${d.pos || "?"}</b> de ${d.total}${d.pos ? "" : " — el mapa actual no está en la lista"}${d.online ? "" : ' · <span style="color:var(--mal)">server sin respuesta</span>'}</div></div>`;
+  const i = d.mapas.findIndex((m) => m.n === d.pos), orden = i >= 0 ? d.mapas.slice(i + 1).concat(d.mapas.slice(0, i + 1)) : d.mapas;
+  const q = $("#rot-buscar").value.trim().toLowerCase();
+  const vis = orden.filter((m) => !q || m.bsp.toLowerCase().includes(q) || m.longname.toLowerCase().includes(q) || String(m.n) === q);
+  $("#rot-grilla").innerHTML = vis.map((m) => `<div class="rot-mapa${m.n === d.pos ? " ya" : ""}" ${m.n === d.pos ? 'title="se está jugando ahora"' : `onclick="saltarRot(${m.n})" title="cargar ${esc(m.bsp)} ahora"`}>
+      ${imgMapa(m)}<div class="t">${esc(m.longname || m.bsp)}<small>#${m.n} · ${esc(m.bsp)}${m.n === d.pos ? " · ahora" : ""}</small></div></div>`).join("")
+    || '<div class="sub">Nada coincide.</div>';
+}
+async function saltarRot(n) {
+  const m = ROT && ROT.mapas.find((x) => x.n === n); if (!m) return;
+  const modo = ROT.modo;
+  if (!confirm(`¿Cargar "${m.longname || m.bsp}" (#${n}) ahora en ${NOMBRES[modo]}? Corta la partida en curso.`)) return;
+  try { await api(`/api/mapa?modo=${modo}&accion=ir&n=${n}`, { method: "POST" }); toast(`✔ ${NOMBRES[modo]}: cargando ${m.bsp} (#${n})`); cerrarRot(); setTimeout(refrescar, 2500); }
+  catch (e) { toast("✖ " + e.message); }
+}
+$("#rot-buscar").oninput = () => ROT && pintarRot();
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && ROT) cerrarRot(); });
+$("#ftp-buscar").oninput = () => FTP && ftpTabla(); $("#ftp-ubic").onchange = () => FTP && ftpTabla();
 document.querySelectorAll("nav button").forEach((b) => b.onclick = () => mostrar(b.dataset.s));
 $("#link-launcher").href = URLS.launcher; $("#link-generador").href = URLS.generador;
 let inicial = location.hash.slice(1);
