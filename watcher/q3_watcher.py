@@ -15,6 +15,10 @@ server donde nació (8 servers CPMA en 27960-27967, Quake 3 montado en /game).
    hace el juego), lo compila con bspc (tools/bspc-ttimo, github TTimo/bspc), deja maps/X.aas suelto en baseq3 (los
    archivos sueltos le ganan a los pk3 en ioq3) y, si el server sigue en ese mapa, lo recarga para que los bots lo
    tomen. Un intento por mapa: el resultado queda en tools/aas_generados.json (borrar la entrada para reintentar).
+   También compila cuando el AAS carga pero está mal hecho (AAS viejo adentro del pk3: el log tira muchos
+   "X not reachable for bots" y los bots quedan quietos), a partir de Q3_AAS_INALCANZABLES avisos en una carga.
+   A pedido: el panel (pestaña Watcher → Compilar AAS) anota {mapa, modo} en tools/aas_pedidos.json; el watcher lo
+   levanta en segundos, borra la entrada del registro y lo compila de nuevo (y recarga el mapa si se está jugando).
 
 3) Salud del server CTF: cada HEALTHCHECK_INTERVAL s le manda "getstatus"; si no contesta varias veces seguidas
    lo reinicia por el canal SSH acotado (pct exec 101 -- docker restart quake3_ctf).
@@ -75,6 +79,9 @@ BSPC = os.environ.get("Q3_BSPC", BASE + "/tools/bspc-ttimo")   # ver watcher/bui
 AAS_TRABAJO = BASE + "/tools/trabajo"
 AAS_REGISTRO = BASE + "/tools/aas_generados.json"
 AAS_DESTINO = BASE + "/baseq3/maps"
+AAS_PEDIDOS = BASE + "/tools/aas_pedidos.json"                  # lo escribe el panel (botón «Compilar AAS»)
+AAS_INALCANZABLES = int(os.environ.get("Q3_AAS_INALCANZABLES", "8"))   # avisos "not reachable" = AAS mal hecho
+AAS_CARGADO_RE = re.compile(r"loaded maps/([^\s.]+)\.aas", re.I)
 _aas_lock = threading.Lock()
 
 # --- salud de un server (por defecto CTF): si no contesta, lo reinicia por ssh. Sin key no hace nada ---
@@ -148,6 +155,7 @@ class Server:
         self.pos = os.path.getsize(self.log) if os.path.exists(self.log) else 0   # no releer historia vieja
         self.anterior = None          # mapa real de antes (para "volver")
         self.mapas, self.mtime_cadena, self.password = [], 0, ""
+        self.aas_mapa, self.inalcanzables = None, 0      # AAS que acaba de cargar y cuántos "not reachable" tiró
 
     def cargar(self):
         """Relee la cadena y la contraseña si cambiaron (por si se regenera nextmap_<modo>.cfg)."""
@@ -184,6 +192,16 @@ class Server:
             a = AAS_RE.search(l)
             if a:
                 eventos.append(("aas", a.group(1) or a.group(2)))
+                continue
+            c = AAS_CARGADO_RE.search(l)
+            if c:
+                self.aas_mapa, self.inalcanzables = c.group(1), 0
+            elif self.aas_mapa and "not reachable for bots" in l:
+                self.inalcanzables += 1
+                if self.inalcanzables == AAS_INALCANZABLES:   # una vez por carga; el registro evita repetir
+                    print(f"[aas] {self.modo}: {self.aas_mapa}.aas carga pero los bots no llegan a "
+                          f"{AAS_INALCANZABLES}+ ítems: lo recompilo", flush=True)
+                    eventos.append(("aas", self.aas_mapa))
         return eventos
 
     def recargar_si_sigue(self, mapa):
@@ -236,21 +254,27 @@ def _registro():
         return {}
 
 
-def buscar_bsp(mapa):
-    """Devuelve (origen, bytes) del .bsp que usa el juego: suelto en baseq3/maps o el del pk3 que gana (último alfabético)."""
+def buscar_bsp(mapa, modo=None):
+    """Devuelve (origen, bytes) del .bsp que usa el juego: suelto en baseq3/maps o el del pk3 que gana (último alfabético).
+    Busca en la carpeta del server (instances/srv_<modo>/baseq3, enlaces que arma el panel), en baseq3 y cpma, y si no
+    aparece, en ftp/ (donde quedan los pk3 desde la carpeta por modo)."""
     suelto = os.path.join(AAS_DESTINO, mapa + ".bsp")
     if os.path.exists(suelto):
         return suelto, open(suelto, "rb").read()
     encontrado = None
-    for carpeta in ("baseq3", "cpma"):
-        for pk3 in sorted(glob.glob(f"{BASE}/{carpeta}/*.pk3") + glob.glob(f"{BASE}/{carpeta}/*.PK3"), key=str.lower):
-            try:
-                with zipfile.ZipFile(pk3) as z:
-                    for n in z.namelist():
-                        if n.lower() == f"maps/{mapa.lower()}.bsp":
-                            encontrado = (pk3, n)
-            except (zipfile.BadZipFile, OSError):
-                pass
+    grupos = ([[f"instances/srv_{modo}/baseq3"]] if modo else []) + [["baseq3", "cpma"], ["ftp"]]
+    for grupo in grupos:                    # el primer grupo donde aparece manda (cpma le gana a baseq3)
+        for carpeta in grupo:
+            for pk3 in sorted(glob.glob(f"{BASE}/{carpeta}/*.pk3") + glob.glob(f"{BASE}/{carpeta}/*.PK3"), key=str.lower):
+                try:
+                    with zipfile.ZipFile(pk3) as z:
+                        for n in z.namelist():
+                            if n.lower() == f"maps/{mapa.lower()}.bsp":
+                                encontrado = (pk3, n)
+                except (zipfile.BadZipFile, OSError):
+                    pass
+        if encontrado:
+            break
     if not encontrado:
         return None, None
     with zipfile.ZipFile(encontrado[0]) as z:
@@ -267,7 +291,7 @@ def generar_aas(servidor, mapa):
         json.dump(reg, open(AAS_REGISTRO, "w"), indent=1)
     t0 = time.time()
     try:
-        origen, datos = buscar_bsp(mapa)
+        origen, datos = buscar_bsp(mapa, servidor.modo)
         if not datos:
             raise RuntimeError("no encontré el .bsp en baseq3/maps ni en los pk3")
         os.makedirs(f"{AAS_TRABAJO}/maps", exist_ok=True)
@@ -478,6 +502,34 @@ def vigilar_masters(servers):
         time.sleep(MASTERS_INTERVALO)
 
 
+def atender_pedidos(servers):
+    """Pedidos del panel (tools/aas_pedidos.json = [{"mapa", "modo"}]): recompila aunque ya esté en el registro."""
+    if not os.path.exists(AAS_PEDIDOS):
+        return
+    with _aas_lock:
+        try:
+            with open(AAS_PEDIDOS, "r+") as f:           # r+ para no cambiarle el dueño en el share
+                pedidos = json.loads(f.read() or "[]")
+                f.seek(0); f.write("[]"); f.truncate()
+        except (OSError, ValueError):
+            return
+        reg = _registro()
+        nuevos = []
+        for p in pedidos if isinstance(pedidos, list) else []:
+            mapa = str(p.get("mapa") or "")
+            if not re.fullmatch(r"[\w\-]{1,64}", mapa) or reg.get(mapa.lower(), {}).get("estado") == "compilando":
+                continue
+            reg.pop(mapa.lower(), None)
+            nuevos.append((mapa, p.get("modo")))
+        if nuevos:
+            json.dump(reg, open(AAS_REGISTRO, "w"), indent=1)
+    por_modo = {s.modo: s for s in servers}
+    for mapa, modo in nuevos:
+        s = por_modo.get(modo) or por_modo.get("ctf") or servers[0]
+        print(f"[aas] pedido del panel: compilar {mapa} ({s.modo})", flush=True)
+        threading.Thread(target=generar_aas, args=(s, mapa), daemon=True).start()
+
+
 def main():
     servers = [Server(m, p) for m, p in SERVERS.items()]
     for s in servers:
@@ -498,6 +550,11 @@ def main():
     fallos, ultimo_chequeo, gracia = 0, 0.0, 0.0
     while True:
         time.sleep(2)
+        if AAS_ACTIVO and os.path.exists(BSPC):
+            try:
+                atender_pedidos(servers)
+            except Exception as e:
+                print(f"[aas] error con los pedidos del panel: {e}", flush=True)
         for s in servers:
             try:
                 for tipo, mapa in s.nuevos_mapas():

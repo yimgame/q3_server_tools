@@ -23,6 +23,11 @@
   .derecha { margin-left: auto; color: var(--tenue); font-size: 12px; }
   main { padding: 16px; max-width: 1500px; margin: 0 auto; }
   .solapa { display: none; } .solapa.activa { display: block; }
+  #aas-comp .barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  #aas-comp select, #aas-comp input { background: var(--panel2); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; font: inherit; }
+  #aas-comp input { width: min(260px, 100%); }
+  #aas-comp .lista { max-height: 520px; overflow: auto; }
+  #aas-comp tr.jugando td { background: #0f2a1d; }
   .grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
   .tarjeta { background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 14px; min-width: 0; }
   .tarjeta h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
@@ -115,6 +120,18 @@
 
   <section class="solapa" id="s-watcher">
     <div class="resumen" id="watcher-resumen"></div>
+    <div class="tarjeta" id="aas-comp" style="margin-bottom:12px">
+      <h3>🤖 Compilar AAS de bots</h3>
+      <p class="sub" style="margin:0 0 8px;white-space:normal">Si en un mapa los bots quedan quietos o no van a buscar ítems, el AAS (el «mapa» que usan para moverse) está mal o es viejo.
+        «Compilar» lo rehace con bspc <span class="mono">-forcesidesvisible</span> y lo deja suelto en baseq3/maps (le gana al del pk3, sirve para todos los servers).
+        Si ese server está jugando el mapa, se recarga solo. El watcher también lo hace automático cuando el log tira muchos «not reachable for bots».</p>
+      <div class="barra">
+        <select id="aas-modo" onchange="cargarAasMapas()"><option value="ctf">CTF</option><option value="ffa">FFA</option><option value="1v1">1V1</option><option value="2v2">2V2</option><option value="tdm">TDM</option><option value="ca">CA</option><option value="ft">FT</option><option value="ra3">RA3</option></select>
+        <input id="aas-buscar" type="search" placeholder="buscar mapa…" oninput="pintarAasMapas()">
+        <span class="sub" id="aas-info"></span>
+      </div>
+      <div class="lista"><table id="aas-mapas"></table></div>
+    </div>
     <div class="grilla">
       <div class="tarjeta"><h3>Master servers (IP fija)</h3><table id="masters"></table></div>
       <div class="tarjeta"><h3>AAS de bots generados</h3><table id="aas"></table></div>
@@ -236,7 +253,9 @@ async function cargarWatcher() {
     <div class="tarjeta"><div class="sub">AAS generados</div><div class="num">${d.aas_total}</div></div>
     <div class="tarjeta"><div class="sub">Acciones</div><div class="botones" style="margin-top:6px"><button class="b peligro" onclick="reiniciar('quake3_ctf_nextmap_watcher')">⟳ Reiniciar watcher</button></div></div>`;
   $("#masters").innerHTML = `<tr><th>#</th><th>Master</th><th>IP</th></tr>` + d.masters.map((m) => `<tr><td>${m.n}</td><td>${esc(m.nombre)}</td><td class="mono">${esc(m.ip)}</td></tr>`).join("");
-  $("#aas").innerHTML = `<tr><th>Mapa</th><th>Server</th><th>Fecha</th><th>Estado</th></tr>` + d.aas.map((a) => `<tr><td class="mono">${esc(a.mapa)}</td><td>${esc(a.server)}</td><td>${esc(a.fecha)}</td><td><span class="pill ${a.estado === "ok" ? "ok" : "mal"}" title="${esc(a.nota || a.error || "")}">${esc(a.estado)}</span></td></tr>`).join("");
+  const enCola = d.pedidos.map((p) => `<tr><td class="mono">${esc(p.mapa)}</td><td>${esc(p.modo)}</td><td>${esc(p.cuando)}</td><td><span class="pill">en cola</span></td><td></td></tr>`).join("");
+  $("#aas").innerHTML = `<tr><th>Mapa</th><th>Server</th><th>Fecha</th><th>Estado</th><th></th></tr>` + enCola + d.aas.map((a) => `<tr><td class="mono">${esc(a.mapa)}</td><td>${esc(a.server)}</td><td>${esc(a.fecha)}</td><td><span class="pill ${a.estado === "ok" ? "ok" : a.estado === "compilando" ? "" : "mal"}" title="${esc(a.detalle || a.nota || a.error || (a.areas ? a.areas + " áreas, " + a.segundos + " s" : ""))}">${esc(a.estado)}</span></td><td>${a.estado === "compilando" ? "" : `<button class="b" title="volver a compilar" onclick="compilarAas('${esc(a.mapa)}','${esc(a.server || "ctf")}')">↻</button>`}</td></tr>`).join("");
+  if (!AAS.modo || AAS.modo !== $("#aas-modo").value || Date.now() - AAS.t > 30000) cargarAasMapas();
   const log = $("#watcher-log"), abajo = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   log.textContent = d.log.map((l) => l.replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.\d+Z/, "$1 $2Z")).join("\n");
   if (abajo) log.scrollTop = log.scrollHeight;
@@ -337,6 +356,35 @@ function mostrar(s) {
   history.replaceState(null, "", "#" + s);
   clearInterval(timer); refrescar();
   if (s === "servers" || s === "watcher") timer = setInterval(refrescar, s === "servers" ? 5000 : 8000);
+}
+// ---- Compilar AAS a pedido (lista = rotación del server elegido)
+let AAS = { modo: "", t: 0, d: null };
+async function cargarAasMapas() {
+  const modo = $("#aas-modo").value;
+  try { AAS = { modo, t: Date.now(), d: await api(`/api/aas/mapas?modo=${modo}`) }; pintarAasMapas(); }
+  catch (e) { $("#aas-info").textContent = "error: " + e.message; }
+}
+function pintarAasMapas() {
+  const d = AAS.d; if (!d) return;
+  const q = $("#aas-buscar").value.trim().toLowerCase();
+  const lista = d.mapas.filter((m) => !q || m.mapa.toLowerCase().includes(q));
+  const ya = d.mapas.filter((m) => m.aas).length;
+  $("#aas-info").textContent = `${d.mapas.length} mapas en la rotación · ${ya} con AAS propio` + (d.actual ? ` · jugando ${d.actual}` : "");
+  const libre = q && !d.mapas.some((m) => m.mapa.toLowerCase() === q) && /^[\w-]{1,64}$/.test(q)
+    ? `<tr><td></td><td class="mono">${esc(q)}</td><td class="sub">no está en la rotación de ${esc(d.modo)}</td><td><button class="b" onclick="compilarAas('${esc(q)}','${esc(d.modo)}')">🤖 Compilar AAS</button></td></tr>` : "";
+  $("#aas-mapas").innerHTML = `<tr><th>#</th><th>Mapa</th><th>AAS</th><th></th></tr>` + libre + lista.map((m) => {
+    const a = m.aas, jugando = d.actual && d.actual.toLowerCase() === m.mapa.toLowerCase();
+    const est = m.en_cola ? `<span class="pill">en cola</span>` : !a ? `<span class="sub">el del pk3</span>`
+      : `<span class="pill ${a.estado === "ok" ? "ok" : a.estado === "compilando" ? "" : "mal"}" title="${esc(a.detalle || "")}">${esc(a.estado)}</span> <span class="sub">${esc(a.fecha || "")}${a.areas ? " · " + esc(a.areas) + " áreas" : ""}</span>`;
+    return `<tr class="${jugando ? "jugando" : ""}"><td class="sub">${m.n}</td><td class="mono">${esc(m.mapa)}${jugando ? " ▶ jugando" : ""}</td><td>${est}</td>
+      <td>${a?.estado === "compilando" || m.en_cola ? "" : `<button class="b" onclick="compilarAas('${esc(m.mapa)}','${esc(d.modo)}')">🤖 ${a ? "Recompilar" : "Compilar AAS"}</button>`}</td></tr>`;
+  }).join("");
+}
+async function compilarAas(mapa, modo) {
+  const jugando = AAS.d && AAS.modo === modo && AAS.d.actual.toLowerCase() === mapa.toLowerCase();
+  if (jugando && !confirm(`${modo.toUpperCase()} está jugando ${mapa}: cuando termine de compilar se recarga el mapa (la partida arranca de nuevo). ¿Sigo?`)) return;
+  try { const d = await api(`/api/aas/compilar?mapa=${encodeURIComponent(mapa)}&modo=${encodeURIComponent(modo)}`, { method: "POST" }); toast("✔ " + d.mensaje); AAS.t = 0; setTimeout(refrescar, 1500); }
+  catch (e) { toast("✖ " + e.message); }
 }
 async function reiniciar(c) {
   if (!confirm(`¿Reiniciar ${c}? Los jugadores conectados se cortan unos segundos.`)) return;

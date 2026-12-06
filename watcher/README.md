@@ -31,6 +31,18 @@ mapa de navegación), el watcher:
 
 Hace **un intento por mapa** y anota el resultado en `tools/aas_generados.json`; para reintentar uno, borrá su entrada.
 
+También recompila cuando el AAS **carga pero está mal hecho** (típico: un AAS viejo adentro del pk3; el log tira
+muchos `item_X not reachable for bots` y los bots quedan quietos): a partir de `Q3_AAS_INALCANZABLES` avisos (8) en
+una misma carga.
+
+**A pedido desde el panel** (pestaña Watcher → «🤖 Compilar AAS de bots»): elegís el server, aparece su rotación con
+el estado del AAS de cada mapa y el botón Compilar / Recompilar (también ↻ en la tabla de generados, o un mapa que no
+esté en la rotación tipeándolo en el buscador). El panel anota `{mapa, modo}` en `tools/aas_pedidos.json`; el watcher
+lo levanta en segundos, borra la entrada del registro, compila y recarga el mapa si ese server lo está jugando.
+
+El `.bsp` se busca primero en la carpeta del server (`instances/srv_<modo>/baseq3`), después en baseq3 + cpma y por
+último en `ftp/`.
+
 ## 3. Salud de un server
 
 Cada 30 s le pregunta `getstatus` a un server (por defecto CTF). Si no contesta 3 veces seguidas lo reinicia por ssh
@@ -47,6 +59,7 @@ con una key de forced command. Sin key, esta parte no hace nada.
 | `Q3_CADENA` | `/cpma/cfg-maps/nextmap_{modo}.cfg` | lista next/prev |
 | `Q3_RCON_HOST` | `127.0.0.1` | dónde escuchan los servers |
 | `Q3_AAS` | `1` | `0` apaga la generación de AAS |
+| `Q3_AAS_INALCANZABLES` | `8` | avisos «not reachable for bots» en una carga para recompilar el AAS |
 | `Q3_BSPC` | `$Q3_BASE/tools/bspc-ttimo` | binario de bspc |
 | `Q3_SALUD_SERVER` / `Q3_SSH_KEY` / `Q3_SSH_HOST` | `ctf` / `/root/.ssh/watcher_key` / `192.168.0.200` | chequeo de salud y reinicio |
 

@@ -265,7 +265,50 @@ def api_watcher():
                    re.finditer(r'(?im)^\s*seta\s+sv_master(\d)\s+"([^"]+)"\s*(?://\s*(.*))?$', texto)]
     except OSError:
         pass
-    return {"docker": cont, "log": log, "aas": aas_lista[:60], "aas_total": len(aas), "masters": masters}
+    return {"docker": cont, "log": log, "aas": aas_lista[:60], "aas_total": len(aas), "masters": masters,
+            "pedidos": _aas_pedidos()}
+
+
+# ------------------------------------------------------------------ AAS de bots a pedido
+# El panel no compila: anota el pedido en tools/aas_pedidos.json y el watcher (que tiene bspc) lo levanta en segundos,
+# lo compila, lo deja en baseq3/maps y recarga el mapa si ese server lo está jugando.
+AAS_PEDIDOS = BASE + "/tools/aas_pedidos.json"
+MAPA_RE = re.compile(r"[\w\-]{1,64}")
+_aas_lock = threading.Lock()
+
+
+def _aas_pedidos():
+    try:
+        p = json.load(open(AAS_PEDIDOS))
+        return p if isinstance(p, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def api_aas_mapas(modo):
+    """Mapas de la rotación del server con el estado de su AAS (generado por el watcher o el que trae el pk3)."""
+    if modo not in FIJOS:
+        raise ValueError("modo inválido")
+    try:
+        reg = json.load(open(BASE + "/tools/aas_generados.json"))
+    except (OSError, ValueError):
+        reg = {}
+    e = getstatus(FIJOS[modo][0])
+    pedidos = {str(p.get("mapa", "")).lower() for p in _aas_pedidos()}
+    mapas = [{"n": n, "mapa": m, "aas": reg.get(m.lower()), "en_cola": m.lower() in pedidos} for n, m in rotacion(modo)]
+    return {"modo": modo, "actual": e["mapa"] if e else "", "humanos": e.get("humanos", 0) if e else 0, "mapas": mapas}
+
+
+def aas_compilar(mapa, modo):
+    if not MAPA_RE.fullmatch(mapa or "") or modo not in FIJOS:
+        raise ValueError("mapa o server inválido")
+    with _aas_lock:
+        pedidos = [p for p in _aas_pedidos() if str(p.get("mapa", "")).lower() != mapa.lower()]
+        pedidos.append({"mapa": mapa, "modo": modo, "cuando": time.strftime("%Y-%m-%d %H:%M:%S")})
+        modo_archivo = "r+" if os.path.exists(AAS_PEDIDOS) else "w"   # r+ para no cambiarle el dueño en el share
+        with open(AAS_PEDIDOS, modo_archivo) as f:
+            f.seek(0); f.write(json.dumps(pedidos, indent=1)); f.truncate()
+    return {"ok": True, "mensaje": f"{mapa}: pedido al watcher, compila en unos segundos"}
 
 
 def api_fastdl():
@@ -651,6 +694,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(api_ftp())
             if ruta == "/api/compose":
                 return self._json(api_compose())
+            if ruta == "/api/aas/mapas":
+                return self._json(api_aas_mapas(parse_qs(urlparse(self.path).query).get("modo", [""])[0]))
             if ruta == "/api/rotacion":
                 return self._json(api_rotacion(parse_qs(urlparse(self.path).query).get("modo", [""])[0]))
         except Exception as e:
@@ -690,6 +735,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "ese container no se reinicia desde acá"}, 400)
                 docker("POST", f"/containers/{nombre}/restart?t=5")
                 return self._json({"ok": True, "mensaje": f"{nombre} reiniciado"})
+            if u.path == "/api/aas/compilar":
+                return self._json(aas_compilar(q.get("mapa", ""), q.get("modo", "")))
             if u.path == "/api/ftp/mover":
                 largo = int(self.headers.get("Content-Length") or 0)
                 cuerpo = json.loads(self.rfile.read(min(largo, 1_000_000)) or b"{}")
