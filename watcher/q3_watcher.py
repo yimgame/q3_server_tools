@@ -45,6 +45,12 @@ server donde nació (8 servers CPMA en 27960-27967, Quake 3 montado en /game).
    siguiente vuelve a "callvote overtime 1". Solo actúa si el server está en overtime por tiempo (1); si alguien
    votó muerte súbita (0) o sin overtime (2), no lo toca. Q3_OT_UNICO=0 lo apaga.
 
+7) Retomar la rotación (2026-12-07): cada vez que un server carga un mapa de su cadena, guarda en
+   tools/rotacion_estado.json en qué mapa (vN) va. Si el server se reinicia (el qconsole.log vuelve a empezar), en
+   vez de arrancar de nuevo desde el mapa de la cfg, vuelve por rcon al mapa donde estaba (vstr vN). Freno contra
+   loops: si el mismo mapa ya se retomó hace menos de Q3_RETOMAR_FRENO s (un mapa que tira el server), arranca normal.
+   Q3_RETOMAR=0 lo apaga.
+
 (Antes este script también forzaba la rotación de CTF, pero buscaba "Map:" -que ioq3 no escribe- y nunca actuó;
  CPMA rota bien solo, así que esa parte se sacó.)
 """
@@ -72,6 +78,30 @@ CFG = BASE + os.environ.get("Q3_CFG", "/cpma/cfg/yimq3a-cpma-{modo}-server-gemin
 RCON_HOST = os.environ.get("Q3_RCON_HOST", "127.0.0.1")
 SERVER_RE = re.compile(r"^Server: (\S+)\s*$")
 AAS_RE = re.compile(r"(?:aas file maps/([^\s.]+)\.aas is out of date|can't open maps/([^\s.]+)\.aas)", re.I)
+
+# --- retomar la rotación donde quedó después de un reinicio (Q3_RETOMAR=0 lo apaga) ---
+RETOMAR = os.environ.get("Q3_RETOMAR", "1") != "0"
+RETOMAR_FRENO = int(os.environ.get("Q3_RETOMAR_FRENO", "300"))
+ESTADO_ROT = BASE + "/tools/rotacion_estado.json"
+_estado_lock = threading.Lock()
+
+
+def _estado_rot():
+    try:
+        return json.load(open(ESTADO_ROT))
+    except (OSError, ValueError):
+        return {}
+
+
+def _guardar_estado_rot(modo, datos):
+    with _estado_lock:
+        e = _estado_rot()
+        e[modo] = {**e.get(modo, {}), **datos}
+        tmp = ESTADO_ROT + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(e, fh, indent=1)
+        os.replace(tmp, ESTADO_ROT)
+
 
 # --- AAS automático (Q3_AAS=0 lo apaga) ---
 AAS_ACTIVO = os.environ.get("Q3_AAS", "1") != "0"
@@ -155,6 +185,8 @@ class Server:
         self.pos = os.path.getsize(self.log) if os.path.exists(self.log) else 0   # no releer historia vieja
         self.anterior = None          # mapa real de antes (para "volver")
         self.mapas, self.mtime_cadena, self.password = [], 0, ""
+        self.reinicio = False         # el log volvió a empezar: el próximo mapa es el de arranque de la cfg
+        self.cabeza = self._cabeza()  # 1ª línea del log ("logfile opened on <fecha>"): cambia en cada arranque
         self.aas_mapa, self.inalcanzables = None, 0      # AAS que acaba de cargar y cuántos "not reachable" tiró
 
     def cargar(self):
@@ -177,14 +209,20 @@ class Server:
         if not os.path.exists(self.log):
             return []
         tam = os.path.getsize(self.log)
-        if tam < self.pos:                 # log nuevo (reinicio del server)
+        cab = self._cabeza()
+        if tam < self.pos or (cab and self.cabeza and cab != self.cabeza):   # log nuevo (reinicio del server)
             self.pos = 0
+            self.reinicio = True
+        self.cabeza = cab or self.cabeza
         with open(self.log, "r", errors="replace") as f:
             f.seek(self.pos)
             lineas = f.readlines()
             self.pos = f.tell()
         eventos = []
         for l in lineas:
+            if "Common Initialization Complete" in l:   # arranque del server (aunque el log nuevo ya sea más largo que el viejo)
+                self.reinicio = True
+                continue
             m = SERVER_RE.match(l.strip())
             if m:
                 eventos.append(("mapa", m.group(1)))
@@ -214,6 +252,34 @@ class Server:
         rcon(self.port, self.password, f"vstr v{idx + 1}" if idx is not None else f"map {mapa}")
         print(f"[aas] {self.modo}: recargué {mapa} para que los bots usen el AAS nuevo", flush=True)
 
+    def _cabeza(self):
+        try:
+            with open(self.log, "r", errors="replace") as f:
+                return f.readline(200).strip()
+        except OSError:
+            return ""
+
+    def retomar(self, mapa_arranque):
+        """Después de un reinicio: volver al mapa de la rotación donde estaba. True si mandó el cambio."""
+        if not RETOMAR:
+            return False
+        g = _estado_rot().get(self.modo) or {}
+        guardado = g.get("mapa")
+        if not guardado or guardado.lower() == mapa_arranque.lower():
+            return False
+        idx = next((i for i, x in enumerate(self.mapas) if x.lower() == guardado.lower()), None)
+        if idx is None:
+            print(f"[retomar] {self.modo}: {guardado} ya no está en la cadena, arranca normal en {mapa_arranque}", flush=True)
+            return False
+        if g.get("retomado") == guardado and time.time() - g.get("retomado_t", 0) < RETOMAR_FRENO:
+            print(f"[retomar] {self.modo}: ya retomé {guardado} hace menos de {RETOMAR_FRENO}s (¿ese mapa tira el server?): "
+                  f"arranca normal en {mapa_arranque}", flush=True)
+            return False
+        _guardar_estado_rot(self.modo, {"retomado": guardado, "retomado_t": time.time()})
+        rcon(self.port, self.password, f"vstr v{idx + 1}")
+        print(f"[retomar] {self.modo}: se reinició (arrancó en {mapa_arranque}); vuelvo a {guardado} [{idx + 1}/{len(self.mapas)}]", flush=True)
+        return True
+
     def mapa_corriendo(self):
         r = rcon(self.port, self.password, "mapname")
         m = re.search(r'"mapname" is:"([^"^]+)', r)
@@ -227,6 +293,13 @@ class Server:
             time.sleep(3)                  # que termine de cargar el mapa antes de setear cvars
         n = len(self.mapas)
         idx = next((i for i, x in enumerate(self.mapas) if x.lower() == mapa.lower()), None)
+        if self.reinicio:
+            self.reinicio = False
+            if self.retomar(mapa):
+                return                     # el server carga el mapa guardado y eso vuelve a pasar por acá
+        if idx is not None and RETOMAR:
+            _guardar_estado_rot(self.modo, {"mapa": self.mapas[idx], "n": idx + 1, "total": n,
+                                            "cuando": time.strftime("%Y-%m-%d %H:%M:%S")})
         cmds = []
         if idx is not None:
             sig, ant = f"v{(idx + 1) % n + 1}", f"v{(idx - 1) % n + 1}"

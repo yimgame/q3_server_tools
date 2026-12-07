@@ -60,6 +60,8 @@ con una key de forced command. Sin key, esta parte no hace nada.
 | `Q3_RCON_HOST` | `127.0.0.1` | dónde escuchan los servers |
 | `Q3_AAS` | `1` | `0` apaga la generación de AAS |
 | `Q3_AAS_INALCANZABLES` | `8` | avisos «not reachable for bots» en una carga para recompilar el AAS |
+| `Q3_RETOMAR` | `1` | `0` apaga «retomar la rotación donde quedó» después de un reinicio |
+| `Q3_RETOMAR_FRENO` | `300` | segundos: si el mismo mapa ya se retomó hace menos que esto, arranca normal (mapa que tira el server) |
 | `Q3_BSPC` | `$Q3_BASE/tools/bspc-ttimo` | binario de bspc |
 | `Q3_SALUD_SERVER` / `Q3_SSH_KEY` / `Q3_SSH_HOST` | `ctf` / `/root/.ssh/watcher_key` / `192.168.0.200` | chequeo de salud y reinicio |
 
@@ -132,4 +134,16 @@ termina» (el viejo tipo 3), así que la hace el watcher:
 | `Q3_OT_SEGUNDOS` | `300` | largo de un período de overtime en modos por equipo |
 | `Q3_OT_SEGUNDOS_1V1` | `120` | largo del período en 1v1 / FFA (CPMA usa rondas de 2 min) |
 | `Q3_OT_INTERVALO` | `5` | segundos entre revisiones |
+
+## Retomar la rotación donde quedó (2026-12-07)
+
+Cada vez que un server carga un mapa de su cadena (`nextmap_<modo>.cfg`), el watcher anota en
+`tools/rotacion_estado.json` en qué mapa va (`{"ctf": {"mapa": "q3wcp9", "n": 120, "total": 323, ...}}`).
+Si el server se reinicia (un reinicio a mano, el de «modo de juego correcto», un update o una caída), arranca en el
+mapa de su cfg; el watcher lo detecta (cambia la primera línea del `qconsole.log`, `logfile opened on <fecha>`, o el
+log se achica) y por rcon vuelve al mapa donde estaba (`vstr vN`). La rotación sigue desde ahí.
+
+Freno contra loops: si el mismo mapa ya se retomó hace menos de `Q3_RETOMAR_FRENO` segundos, se supone que ese mapa
+tira el server y se deja arrancar normal. Si el mapa guardado ya no está en la cadena, arranca normal.
+Si el watcher estaba apagado mientras el server se reiniciaba, no se entera (lee el log desde el final al arrancar).
 
