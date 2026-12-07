@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import { createServer } from 'http';
 import { Server } from 'socket.io';
-import { existsSync, mkdirSync, readdirSync, copyFileSync, unlinkSync, createWriteStream, readFileSync, renameSync, writeFileSync, openSync, readSync, closeSync, fstatSync } from 'fs';
+import { existsSync, mkdirSync, readdirSync, copyFileSync, unlinkSync, createWriteStream, readFileSync, renameSync, writeFileSync, openSync, readSync, closeSync, fstatSync, statSync } from 'fs';
 import { deflateSync } from 'zlib';
 import AdmZip from 'adm-zip';
 import axios from 'axios';
@@ -149,8 +149,69 @@ const PROFILES: any = {
     // ftag/ctfs/ra apuntaban a cfgs inexistentes (y ra usaba mode 8 = 2v2). Corregido 2026-10-04.
     'ftag': { port: 28065, mode: 6, cfg: 'yimq3a-cpma-ft-server-gemini.cfg', mapCfg: 'tdmmaps.cfg', folder: 'launcher_ftag' },
     'ctfs': { port: 28066, mode: 7, cfg: 'yimq3a-cpma-ctfs-server-gemini.cfg', mapCfg: 'ctfmaps.cfg', folder: 'launcher_ctfs' },
-    'ra': { port: 28067, mode: 5, cfg: 'yimq3a-cpma-ra3-server-gemini.cfg', mapCfg: 'ra3maps.txt', folder: 'launcher_ra' }
+    'ra': { port: 28067, mode: 5, cfg: 'yimq3a-cpma-ra3-server-gemini.cfg', mapCfg: 'ra3maps.txt', folder: 'launcher_ra' },
+    // Team Arena (fs_game missionpack, 2026-12-07): sus modos propios. FFA/1v1/TDM/CTF usan los perfiles de arriba
+    // (mismo g_gametype en TA); estos tres solo existen en TA. Siempre con TA_CFG, nunca con las cfg de CPMA.
+    'ta_oneflag': { port: 28068, mode: 5, cfg: 'yimq3a-ta-server.cfg', mapCfg: '', folder: 'launcher_ta_oneflag', soloTA: true },
+    'ta_overload': { port: 28069, mode: 6, cfg: 'yimq3a-ta-server.cfg', mapCfg: '', folder: 'launcher_ta_overload', soloTA: true },
+    'ta_harvester': { port: 28070, mode: 7, cfg: 'yimq3a-ta-server.cfg', mapCfg: '', folder: 'launcher_ta_harvester', soloTA: true }
 };
+
+// --- Team Arena (missionpack) ---
+// Game types de TA: 0 FFA, 1 Tournament, 3 TDM, 4 CTF, 5 One Flag CTF, 6 Overload, 7 Harvester.
+// Su qagame viene en missionpack/pak1-3.pk3 (vm/qagame.qvm) y la cfg del server es missionpack/cfg/TA_CFG
+// (la plantilla está en launcher/ta/). Los mapas oficiales están en missionpack/PAK0.PK3 (350 MB: no se abre
+// con AdmZip, que carga el archivo entero en memoria) -> lista fija; los pk3 chicos de missionpack se escanean.
+const TA_CFG = 'yimq3a-ta-server.cfg';
+const TA_MODOS: Record<string, string> = {
+    'ffa': 'ffa', '1v1': 'tourney', 'tdm': 'team', 'ctf': 'ctf', 'ta_oneflag': 'oneflag', 'ta_overload': 'overload', 'ta_harvester': 'harvester'
+};
+const TA_OFICIALES: [string, string, string][] = [
+    ['mpterra1', 'Overdose', 'ctf oneflag harvester overload'], ['mpterra2', 'Distant Screams', 'ctf oneflag harvester overload'],
+    ['mpterra3', 'Final Strike', 'ctf oneflag harvester overload'], ['mpq3tourney6', 'Beyond Reality', 'ctf oneflag harvester overload'],
+    ['mpteam1', 'Base Seige', 'ctf oneflag harvester overload'], ['mpteam2', 'Fallout Bunker', 'ctf oneflag harvester overload'],
+    ['mpteam3', 'Inner Sanctums', 'ctf oneflag harvester overload'], ['mpteam4', 'Scornforge', 'ctf oneflag harvester overload'],
+    ['mpteam5', 'Teamwerkz', 'ctf oneflag harvester overload'], ['mpteam6', 'Vortex Portal', 'ctf oneflag harvester overload'],
+    ['mpteam7', 'The Capture Chamber', 'ctf oneflag harvester overload'], ['mpteam8', "Assassin's Roost", 'ctf oneflag harvester overload'],
+    ['mpq3ctf1', 'Dueling Keeps 2', 'ctf oneflag harvester overload'], ['mpq3ctf2', 'More Trouble', 'ctf oneflag harvester overload'],
+    ['mpq3ctf3', 'Stronghold Return', 'ctf oneflag harvester overload'], ['mpq3ctf4', 'Chaos in Space', 'ctf oneflag harvester overload'],
+    ['mptourney1', 'The House of Decay', 'tourney ffa team'], ['mptourney2', 'Death Factory', 'tourney ffa team'],
+    ['mptourney3', 'Temple of Pain', 'tourney ffa team'], ['mptourney4', 'Evil Playground', 'tourney ffa team'],
+];
+let taCache: { t: number; mapas: any[] } = { t: 0, mapas: [] };
+function taMapas(): any[] {
+    if (Date.now() - taCache.t < 10 * 60 * 1000 && taCache.mapas.length) return taCache.mapas;
+    const dir = path.join(Q3_PATH || '/game', 'missionpack');
+    const previa = (bsp: string) => { for (const ext of ['.png', '.jpg']) if (existsSync(path.join(PREVIEWS_PATH, bsp + ext))) return `/previews/${bsp}${ext}`; return null; };
+    const mapas: any[] = TA_OFICIALES.map(([bsp, longname, type]) => ({ bsp, longname, type, pk3: 'PAK0.PK3', loc: 'missionpack', levelshot: previa(bsp) }));
+    let archivos: string[] = [];
+    try { archivos = readdirSync(dir).filter(f => /\.pk3$/i.test(f)); } catch { }
+    // miniaturas de los oficiales (mapmedia-TA.pk3) y mapas de los pk3 chicos (los *_ta de la comunidad)
+    for (const f of archivos) {
+        const full = path.join(dir, f);
+        try {
+            if (statSync(full).size > 60 * 1024 * 1024) continue;
+            const zip = new AdmZip(full);
+            for (const m of mapas) {
+                if (m.levelshot) continue;
+                const e = findLevelshotEntry(zip, m.bsp);
+                if (e) m.levelshot = `/previews/${extractLevelshot(zip, e, m.bsp)}`;
+            }
+            for (const e of zip.getEntries().filter(x => x.entryName.toLowerCase().endsWith('.arena'))) {
+                for (const b of e.getData().toString('latin1').split('{').slice(1)) {
+                    const bsp = (b.match(/map\s+"([^"]+)"/i) || [])[1];
+                    if (!bsp || mapas.some(m => m.bsp === bsp.toLowerCase())) continue;
+                    const sh = findLevelshotEntry(zip, bsp.toLowerCase());
+                    mapas.push({ bsp: bsp.toLowerCase(), longname: (b.match(/longname\s+"([^"]+)"/i) || [])[1] || bsp,
+                                 type: ((b.match(/type\s+"([^"]+)"/i) || [])[1] || '').replace(/obelisk/g, 'overload').replace(/\s+/g, ' ').trim(),
+                                 pk3: f, loc: 'missionpack', levelshot: sh ? `/previews/${extractLevelshot(zip, sh, bsp.toLowerCase())}` : null });
+                }
+            }
+        } catch (e: any) { console.error(`[TA] no pude leer ${f}:`, e.message); }
+    }
+    taCache = { t: Date.now(), mapas };
+    return mapas;
+}
 
 // Los 8 servers FIJOS y permanentes (stack "quake3_server" en Portainer, container_name
 // quake3_<modo>, puertos 27960-27967) -- corren siempre, no los lanza/mata este launcher,
@@ -577,6 +638,7 @@ async function launchModeContainer(modeKey: string, profile: any, modName: strin
 
     const safeMod = sanitize(modName, 'cpma');
     const safeMap = sanitize(mapBsp, 'q3dm1');
+    const cfg = safeMod === 'missionpack' ? TA_CFG : profile.cfg;   // TA no usa las cfg de CPMA
     const homePath = `/game/instances/${profile.folder}`;
 
     // Ojo: chmod/mkdir son sentencias SEPARADAS (una por línea real), solo los
@@ -596,7 +658,7 @@ async function launchModeContainer(modeKey: string, profile: any, modName: strin
         `+set com_zoneMegs 128`,
         `+set com_soundMegs 128`,
         `+set g_gametype ${profile.mode}`,
-        `+exec cfg/${profile.cfg}`,
+        `+exec cfg/${cfg}`,
         `+map ${safeMap}`
     ].join(' \\\n');
 
@@ -659,6 +721,32 @@ io.on('connection', (socket) => {
         const modeKey = PROFILES[mode] ? mode : 'ctf';
         const profile = PROFILES[modeKey];
         const q = (mapName || '').toLowerCase().trim();
+        const esTA = data.mod === 'missionpack';
+        if (esTA && !TA_MODOS[modeKey]) {
+            socket.emit('status', `❌ Team Arena no tiene ese modo. Modos de TA: FFA, 1v1, TDM, CTF, One Flag CTF, Overload, Harvester.`);
+            return;
+        }
+        if (!esTA && profile.soloTA) {
+            socket.emit('status', `❌ One Flag / Overload / Harvester son de Team Arena: elegí el mod Team Arena.`);
+            return;
+        }
+        // Team Arena: los mapas de missionpack se lanzan directo (no están en la base de baseq3 ni hay que bajarlos)
+        const ta = esTA ? taMapas().find(m => m.bsp === q) : null;
+        if (ta) {
+            if (TA_MODOS[modeKey] && !ta.type.split(' ').includes(TA_MODOS[modeKey]))
+                socket.emit('status', `⚠ ${ta.bsp} no declara el modo ${TA_MODOS[modeKey]} (${ta.type}); lo lanzo igual.`);
+            socket.emit('map_found', ta);
+            try {
+                socket.emit('status', `🚀 Lanzando Team Arena "${modeKey}"...`);
+                await launchModeContainer(modeKey, profile, 'missionpack', ta.bsp);
+                currentMatches[modeKey] = { ...ta, launchedAt: Date.now() };
+                socket.emit('status', `🚀 Servidor Online: ${ta.bsp} (puerto ${profile.port})`);
+                socket.emit('server_launched', { connect: `${Q3_HOST_IP}:${profile.port}` });
+            } catch (e: any) {
+                socket.emit('status', `❌ Error lanzando el server: ${e.message}`);
+            }
+            return;
+        }
 
         socket.emit('status', `🔍 Buscando "${mapName}"...`);
 
@@ -903,6 +991,10 @@ app.get('/favicon.ico', (req, res) => {
 // separada que se pueda pisar), así que una búsqueda nunca puede cortarle el
 // paso a un escaneo en curso ni viceversa -- son lecturas/escrituras normales de
 // la DB, cada una su propia transacción.
+app.get('/api/ta-maps', (req, res) => {
+    res.json(taMapas());
+});
+
 app.get('/api/maps', (req, res) => {
     const rows = stmtAllMaps.all() as any[];
     const out: Record<string, any> = {};

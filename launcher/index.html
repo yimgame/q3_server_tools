@@ -72,7 +72,7 @@
     <div class="lanzador">
         <div class="tarjeta">
             <h3>🚀 Lanzar un server bajo demanda</h3>
-            <div class="sub">Elegí mod, modo y mapa: el launcher arma el server en un puerto libre (28060-28067).</div>
+            <div class="sub">Elegí mod, modo y mapa: el launcher arma el server en un puerto libre (28060-28070). Team Arena trae sus modos: One Flag, Overload y Harvester.</div>
             <div class="fila2">
               <div>
                 <label for="mod">Mod</label>
@@ -98,6 +98,15 @@
                     <option value="ftag">Freeze Tag</option>
                     <option value="ctfs">Strike CTF</option>
                     <option value="ra">Rocket Arena</option>
+                </select>
+                <select id="mode-ta" hidden aria-hidden="true">
+                    <option value="ctf">Capture the Flag</option>
+                    <option value="ta_oneflag">One Flag CTF</option>
+                    <option value="ta_overload">Overload (destruir el obelisco)</option>
+                    <option value="ta_harvester">Harvester (calaveras)</option>
+                    <option value="tdm">Team Deathmatch</option>
+                    <option value="ffa">Free For All</option>
+                    <option value="1v1">1v1 Tournament</option>
                 </select>
               </div>
             </div>
@@ -484,6 +493,33 @@
 
         refreshActiveServers();
         setInterval(refreshActiveServers, 7000);
+
+        // Team Arena: otros modos y otros mapas (los de missionpack). Se cambia el contenido del select
+        // de modo y la base de mapas del buscador; al volver a otro mod se restauran.
+        const MODOS_NORMALES = document.getElementById('mode').innerHTML;
+        let mapsNormal = null, mapsTA = null;
+        async function cambiarMod() {
+            const ta = document.getElementById('mod').value === 'missionpack';
+            const sel = document.getElementById('mode');
+            const antes = sel.value;
+            sel.innerHTML = ta ? document.getElementById('mode-ta').innerHTML : MODOS_NORMALES;
+            if ([...sel.options].some(o => o.value === antes)) sel.value = antes;
+            document.getElementById('gameplay').disabled = ta;
+            if (ta) {
+                if (!mapsTA) {
+                    try { mapsTA = Object.fromEntries((await (await fetch('/api/ta-maps')).json()).map(m => [`${m.bsp}::${m.pk3}`, m])); }
+                    catch (e) { mapsTA = {}; }
+                }
+                if (!mapsNormal) mapsNormal = mapsDB;
+                mapsDB = mapsTA;
+                const mi = document.getElementById('mapName');
+                if (!Object.values(mapsTA).some(m => m.bsp === mi.value.trim().toLowerCase())) mi.value = 'mpteam1';
+            } else if (mapsNormal) {
+                mapsDB = mapsNormal;
+            }
+            populateMapDatalist(); checkMapPreview();
+        }
+        document.getElementById('mod').addEventListener('change', cambiarMod);
 
         function launch() {
             const data = {

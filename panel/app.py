@@ -39,7 +39,7 @@ FIJOS = {
     "tdm": (27963, "quake3_tdm"), "ctf": (27964, "quake3_ctf"), "ca": (27965, "quake3_clan_arena"),
     "ft": (27966, "quake3_freeze_tag"), "ra3": (27967, "quake3_rocket_arena"),
 }
-BAJO_DEMANDA = range(28060, 28068)
+BAJO_DEMANDA = range(28060, 28071)   # 28068-28070: modos de Team Arena
 # containers que el panel puede reiniciar (nada más)
 REINICIABLES = {c for _, c in FIJOS.values()} | {"quake3_ctf_nextmap_watcher", "q3-fastdl", "q3-launcher",
                                                    "q3-map-config-generator"}
