@@ -128,6 +128,13 @@ class ArenaParser:
                 if tipo in supported_types and nombre not in vistos[tipo]:
                     vistos[tipo].add(nombre)
                     self.maps_by_type[tipo].append(map_info)
+        # 2v2 = Team Deathmatch con equipos chicos: casi ningún .arena declara "2v2" (eran 10), así que el 2v2 usa
+        # además todos los mapas de TDM (sin repetir). 2026-12-07, pedido del usuario.
+        for map_info in list(self.maps_by_type.get('tdm', [])):
+            nombre = map_info.get('map', '').lower()
+            if nombre and nombre not in vistos['2v2']:
+                vistos['2v2'].add(nombre)
+                self.maps_by_type['2v2'].append(map_info)
         for tipo in self.maps_by_type:
             self.maps_by_type[tipo].sort(key=lambda m: m.get('map', '').lower())
         
