@@ -70,7 +70,7 @@ def _servers(texto):
     return {m.strip(): int(p) for m, p in (x.split(":") for x in texto.split(",") if ":" in x)}
 
 
-SERVERS = _servers(os.environ.get("Q3_SERVERS", "ctf:27964,tdm:27963,ft:27966,ra3:27967,2v2:27962,ca:27965,ffa:27960,1v1:27961"))
+SERVERS = _servers(os.environ.get("Q3_SERVERS", "ctf:27964,tdm:27963,ft:27966,ra3:27967,2v2:27962,ca:27965,ffa:27960,1v1:27961,ntf:27978"))
 BASE = os.environ.get("Q3_BASE", "/game")                       # carpeta de Quake 3 (baseq3, cpma, instances)
 LOG = BASE + os.environ.get("Q3_LOG", "/instances/srv_{modo}/cpma/qconsole.log")
 CADENA = BASE + os.environ.get("Q3_CADENA", "/cpma/cfg-maps/nextmap_{modo}.cfg")

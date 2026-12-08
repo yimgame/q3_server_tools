@@ -143,6 +143,13 @@ class ArenaParser:
             if nombre and nombre not in vistos['2v2']:
                 vistos['2v2'].add(nombre)
                 self.maps_by_type['2v2'].append(map_info)
+        # NTF (Not Team Fortress de CPMA = CTF con clases) se juega en cualquier mapa de CTF: casi ningún .arena
+        # declara "ntf" (había 1), así que usa además todos los de CTF. 2026-12-08.
+        for map_info in list(self.maps_by_type.get('ctf', [])):
+            nombre = map_info.get('map', '').lower()
+            if nombre and nombre not in vistos['ntf']:
+                vistos['ntf'].add(nombre)
+                self.maps_by_type['ntf'].append(map_info)
         for tipo in self.maps_by_type:
             self.maps_by_type[tipo].sort(key=lambda m: m.get('map', '').lower())
         
@@ -253,11 +260,12 @@ parser = ArenaParser()
 
 # ---------------------------------------------------------------- next/prev (vstr) por server
 # tipo del generador -> server CPMA (puerto rcon). La lista vstr se llama nextmap_<modo>.cfg y la ejecuta el server al arrancar.
-TIPO_A_SERVER = {'ctf': 'ctf', 'tdm': 'tdm', 'ffa': 'ffa', '1v1': '1v1', 'tourney': '1v1', '2v2': '2v2',
+TIPO_A_SERVER = {'ctf': 'ctf', 'tdm': 'tdm', 'ffa': 'ffa', '1v1': '1v1', 'tourney': '1v1', '2v2': '2v2', 'ntf': 'ntf',
                  'ca': 'ca', 'ft': 'ft', 'ra3': 'ra3'}
-PUERTOS = {"ctf": 27964, "tdm": 27963, "ft": 27966, "ra3": 27967, "2v2": 27962, "ca": 27965, "ffa": 27960, "1v1": 27961}
+PUERTOS = {"ctf": 27964, "tdm": 27963, "ft": 27966, "ra3": 27967, "2v2": 27962, "ca": 27965, "ffa": 27960, "1v1": 27961,
+           "ntf": 27978}
 # archivo de rotación que de verdad lee cada server (seta map "...") ademas del .txt
-ARCHIVO_SERVER = {'ctf': 'ctfmaps.cfg', 'tdm': 'tdmmaps.cfg'}
+ARCHIVO_SERVER = {'ctf': 'ctfmaps.cfg', 'tdm': 'tdmmaps.cfg', 'ntf': 'ntfmaps.cfg'}
 # dónde corren los servers (para rcon): config.json "q3_host", o variable Q3_HOST, o esta misma máquina
 Q3_HOST = os.environ.get('Q3_HOST') or config.get('q3_host') or '127.0.0.1'
 QUAKE3 = os.path.dirname(os.path.dirname(OUTPUT_PATH.rstrip('/')))   # /quake3

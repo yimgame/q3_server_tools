@@ -166,6 +166,8 @@ const PROFILES: any = {
     'ftag': { port: 28065, mode: 6, cfg: 'yimq3a-cpma-ft-server-gemini.cfg', mapCfg: 'tdmmaps.cfg', folder: 'launcher_ftag' },
     'ctfs': { port: 28066, mode: 7, cfg: 'yimq3a-cpma-ctfs-server-gemini.cfg', mapCfg: 'ctfmaps.cfg', folder: 'launcher_ctfs' },
     'ra': { port: 28067, mode: 5, cfg: 'yimq3a-cpma-ra3-server-gemini.cfg', mapCfg: 'ra3maps.txt', folder: 'launcher_ra' },
+    // NTF = Not Team Fortress de CPMA (CTF con clases: scout/fighter/sniper/tank), en mapas de CTF. 2026-12-08
+    'ntf': { port: 28071, mode: 4, cfg: 'yimq3a-cpma-ntf-server-gemini.cfg', mapCfg: 'ntfmaps.cfg', folder: 'launcher_ntf' },
     // Team Arena (fs_game missionpack, 2026-12-07): sus modos propios. FFA/1v1/TDM/CTF usan los perfiles de arriba
     // (mismo g_gametype en TA); estos tres solo existen en TA. Siempre con TA_CFG, nunca con las cfg de CPMA.
     'ta_oneflag': { port: 28068, mode: 5, cfg: 'yimq3a-ta-server.cfg', mapCfg: '', folder: 'launcher_ta_oneflag', soloTA: true },
@@ -245,6 +247,7 @@ const PERMANENT_SERVERS: any = {
     // arriba) para que coincidan con cfg-maps/nextmap_ft.cfg y nextmap_ra3.cfg.
     'ft': { port: 27966, containerName: 'quake3_freeze_tag', rconPassword: RCON_PASSWORD, label: 'Freeze Tag' },
     'ra3': { port: 27967, containerName: 'quake3_rocket_arena', rconPassword: RCON_PASSWORD, label: 'Rocket Arena' },
+    'ntf': { port: 27978, containerName: 'quake3_ntf', rconPassword: RCON_PASSWORD, label: 'NTF (Not Team Fortress)' },
     // Team Arena fijos (stack q3-team-arena, 2026-12-08)
     'oneflag': { port: 27975, containerName: 'quake3_ta_oneflag', rconPassword: RCON_PASSWORD, label: 'TA One Flag' },
     'overload': { port: 27976, containerName: 'quake3_ta_overload', rconPassword: RCON_PASSWORD, label: 'TA Overload' },

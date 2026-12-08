@@ -207,6 +207,7 @@ const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const host = location.hostname;
 const URLS = { launcher: `http://${host}:3010/`, generador: `http://${host}:5050/` };
 const NOMBRES = { ffa: "Free For All", "1v1": "1v1 Duelo", "2v2": "2v2 TDM", tdm: "Team Deathmatch", ctf: "Capture the Flag", ca: "Clan Arena", ft: "Freeze Tag", ra3: "Rocket Arena",
+  ntf: "NTF · Not Team Fortress (CTF con clases)",
   oneflag: "Team Arena · One Flag CTF", overload: "Team Arena · Overload", harvester: "Team Arena · Harvester" };
 let actual = "servers", timer = null;
 

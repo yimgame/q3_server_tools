@@ -1,0 +1,49 @@
+# Quake 3 CPMA — NTF (Not Team Fortress = CTF con clases: scout, fighter, sniper, tank), server FIJO :27978 (2026-12-08).
+# Stack aparte del 59 (actualizar el 59 reinicia los 8 servers). Mismo armado que quake3_ctf: base mínima /q3 y
+# fs_homepath instances/srv_ntf, cuyo baseq3 es un enlace al de srv_ctf (juega en los mismos mapas de CTF).
+# Cfg: cpma/cfg/yimq3a-cpma-ntf-server-gemini.cfg (copia de la del CTF con mode_start NTF). Rotación:
+# cpma/cfg-maps/ntfmaps.cfg + nextmap_ntf.cfg (generador, pestaña NTF = mapas de CTF + los que declaran ntf).
+services:
+  quake3_ntf:
+    image: ubuntu:24.04
+    container_name: quake3_ntf
+    working_dir: /game
+    network_mode: host
+    environment:
+      - TZ=America/Argentina/Buenos_Aires
+    volumes:
+      - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /mnt/ssd-jellyfin/gamesrv/q3:/q3:ro   # base mínima; los pk3 están en fs_homepath/baseq3 (enlace a srv_ctf)
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - bash
+      - -lc
+      - |
+        chmod +x /game/ioq3ded.x86_64 || true
+        mkdir -p /game/instances/srv_ntf
+        /game/ioq3ded.x86_64 \
+        +set fs_basepath /q3 \
+        +set fs_homepath /game/instances/srv_ntf \
+        +set fs_game cpma \
+        +set dedicated 2 \
+        +set net_port 27978 \
+        +set sv_allowDownload 1 \
+        +set sv_pure 0 \
+        +set sv_dlURL "https://q3dl.thrallguards.com.ar/" \
+        +set mode_start NTF \
+        +set g_gametype 4 \
+        +set com_hunkMegs 256 \
+        +set com_zoneMegs 128 \
+        +set com_soundMegs 128 \
+        +set logfile 3 \
+        +exec cfg/yimq3a-cpma-ntf-server-gemini.cfg \
+        +exec cfg-maps/nextmap_ntf.cfg \
+        +set server_motdfile "motd.txt" \
+        +vstr v1
+    restart: unless-stopped
