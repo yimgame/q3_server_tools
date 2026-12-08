@@ -657,7 +657,7 @@ async function launchModeContainer(modeKey: string, profile: any, modName: strin
     const cfg = safeMod === 'missionpack' ? TA_CFG : profile.cfg;   // TA no usa las cfg de CPMA
     // Team Arena: rotación del generador (missionpack/cfg-maps/nextmap_<modo>.cfg). Al terminar la partida el
     // server hace "vstr nextmap": apuntamos el próximo al mapa que sigue al lanzado (o al v1 si no está en la lista).
-    const rotacion: string[] = [];
+    const rotacion: string[] = [], despuesDelMapa: string[] = [];
     if (safeMod === 'missionpack') {
         const archivo = path.join(Q3_PATH || '/quake3', 'missionpack', 'cfg-maps', `nextmap_${modeKey}.cfg`);
         if (existsSync(archivo)) {
@@ -665,7 +665,17 @@ async function launchModeContainer(modeKey: string, profile: any, modName: strin
             const i = vs.indexOf(safeMap.toLowerCase());
             const sig = vs.length ? (i >= 0 ? (i + 1) % vs.length + 1 : 1) : 0;
             rotacion.push(`+exec cfg-maps/nextmap_${modeKey}.cfg`);
-            if (sig) rotacion.push(`+set nextmap '"vstr v${sig}"'`, `+set next '"vstr v${sig}"'`, `+set siguiente '"vstr v${sig}"'`);
+            // después del +map: al cargar un mapa el motor pone nextmap = "map_restart 0" y pisaría lo de antes
+            if (sig) {
+                despuesDelMapa.push(`+set nextmap '"vstr v${sig}"'`, `+set next '"vstr v${sig}"'`, `+set siguiente '"vstr v${sig}"'`);
+                // El motor igual lo vuelve a poner en "map_restart 0" al cargar el mapa: se repite por rcon ya
+                // arrancado (y después del reinicio del warmup). Probado 2026-12-08: por rcon se mantiene.
+                for (const ms of [20000, 60000]) {
+                    setTimeout(() => {
+                        for (const c of ['nextmap', 'next', 'siguiente']) sendRcon(profile.port, rconClave(), `set ${c} "vstr v${sig}"`).catch(() => { });
+                    }, ms);
+                }
+            }
         }
     }
     const homePath = `/game/instances/${profile.folder}`;
@@ -689,7 +699,8 @@ async function launchModeContainer(modeKey: string, profile: any, modName: strin
         `+set g_gametype ${profile.mode}`,
         `+exec cfg/${cfg}`,
         ...rotacion,
-        `+map ${safeMap}`
+        `+map ${safeMap}`,
+        ...despuesDelMapa
     ].join(' \\\n');
 
     const shellCmd = [
