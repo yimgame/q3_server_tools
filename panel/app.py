@@ -39,7 +39,14 @@ FIJOS = {
     "ffa": (27960, "quake3_ffa"), "1v1": (27961, "quake3_1v1"), "2v2": (27962, "quake3_2v2"),
     "tdm": (27963, "quake3_tdm"), "ctf": (27964, "quake3_ctf"), "ca": (27965, "quake3_clan_arena"),
     "ft": (27966, "quake3_freeze_tag"), "ra3": (27967, "quake3_rocket_arena"),
+    # Team Arena (fs_game missionpack), stack aparte q3-team-arena (2026-12-08)
+    "oneflag": (27975, "quake3_ta_oneflag"), "overload": (27976, "quake3_ta_overload"), "harvester": (27977, "quake3_ta_harvester"),
 }
+TA = {"oneflag", "overload", "harvester"}
+
+
+def cfg_de(modo):
+    return BASE + "/missionpack/cfg/yimq3a-ta-server.cfg" if modo in TA else CFG.format(modo=modo)
 BAJO_DEMANDA = range(28060, 28071)   # 28068-28070: modos de Team Arena
 # containers que el panel puede reiniciar (nada más)
 REINICIABLES = {c for _, c in FIJOS.values()} | {"quake3_ctf_nextmap_watcher", "q3-fastdl", "q3-launcher",
@@ -135,7 +142,7 @@ def getstatus(puerto):
 
 def rcon_password(modo):
     try:
-        m = re.search(r'rconpassword\s+"([^"]+)"', open(CFG.format(modo=modo), errors="replace").read(), re.I)
+        m = re.search(r'rconpassword\s+"([^"]+)"', open(cfg_de(modo), errors="replace").read(), re.I)
         return m.group(1) if m else ""
     except OSError:
         return ""
@@ -245,7 +252,8 @@ _rot_cache, _info_mapas = {}, {"t": 0, "d": {}}
 
 def rotacion(modo):
     """[(n, bsp), ...] de cpma/cfg-maps/nextmap_<modo>.cfg (la cadena vN que usan vstr next/prev y el watcher)."""
-    ruta = os.path.join(BASE, "cpma", "cfg-maps", f"nextmap_{modo}.cfg")
+    ruta = (os.path.join(BASE, "missionpack", "cfg-maps", f"nextmap_ta_{modo}.cfg") if modo in TA
+            else os.path.join(BASE, "cpma", "cfg-maps", f"nextmap_{modo}.cfg"))
     try:
         mt = os.path.getmtime(ruta)
     except OSError:

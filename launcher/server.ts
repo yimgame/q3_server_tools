@@ -244,7 +244,11 @@ const PERMANENT_SERVERS: any = {
     // Agregados 2026-10-04. Claves 'ft'/'ra3' (no 'ftag'/'ra', que son los perfiles a pedido de
     // arriba) para que coincidan con cfg-maps/nextmap_ft.cfg y nextmap_ra3.cfg.
     'ft': { port: 27966, containerName: 'quake3_freeze_tag', rconPassword: RCON_PASSWORD, label: 'Freeze Tag' },
-    'ra3': { port: 27967, containerName: 'quake3_rocket_arena', rconPassword: RCON_PASSWORD, label: 'Rocket Arena' }
+    'ra3': { port: 27967, containerName: 'quake3_rocket_arena', rconPassword: RCON_PASSWORD, label: 'Rocket Arena' },
+    // Team Arena fijos (stack q3-team-arena, 2026-12-08)
+    'oneflag': { port: 27975, containerName: 'quake3_ta_oneflag', rconPassword: RCON_PASSWORD, label: 'TA One Flag' },
+    'overload': { port: 27976, containerName: 'quake3_ta_overload', rconPassword: RCON_PASSWORD, label: 'TA Overload' },
+    'harvester': { port: 27977, containerName: 'quake3_ta_harvester', rconPassword: RCON_PASSWORD, label: 'TA Harvester' }
 };
 
 // Info del último mapa lanzado por modo (bsp/longname/levelshot), para mostrar

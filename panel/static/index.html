@@ -206,7 +206,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const host = location.hostname;
 const URLS = { launcher: `http://${host}:3010/`, generador: `http://${host}:5050/` };
-const NOMBRES = { ffa: "Free For All", "1v1": "1v1 Duelo", "2v2": "2v2 TDM", tdm: "Team Deathmatch", ctf: "Capture the Flag", ca: "Clan Arena", ft: "Freeze Tag", ra3: "Rocket Arena" };
+const NOMBRES = { ffa: "Free For All", "1v1": "1v1 Duelo", "2v2": "2v2 TDM", tdm: "Team Deathmatch", ctf: "Capture the Flag", ca: "Clan Arena", ft: "Freeze Tag", ra3: "Rocket Arena",
+  oneflag: "Team Arena · One Flag CTF", overload: "Team Arena · Overload", harvester: "Team Arena · Harvester" };
 let actual = "servers", timer = null;
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 4000); }

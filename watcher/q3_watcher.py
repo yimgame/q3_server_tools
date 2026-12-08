@@ -75,6 +75,22 @@ BASE = os.environ.get("Q3_BASE", "/game")                       # carpeta de Qua
 LOG = BASE + os.environ.get("Q3_LOG", "/instances/srv_{modo}/cpma/qconsole.log")
 CADENA = BASE + os.environ.get("Q3_CADENA", "/cpma/cfg-maps/nextmap_{modo}.cfg")
 CFG = BASE + os.environ.get("Q3_CFG", "/cpma/cfg/yimq3a-cpma-{modo}-server-gemini.cfg")   # de acá sale la rconpassword
+# Team Arena fijos (2026-12-08): fs_game missionpack, sus rutas son otras. Rotación = la que arma el generador.
+SERVERS_TA = _servers(os.environ.get("Q3_SERVERS_TA", "oneflag:27975,overload:27976,harvester:27977"))
+SERVERS.update(SERVERS_TA)
+TA = set(SERVERS_TA)
+
+
+def ruta_log(modo):
+    return f"{BASE}/instances/srv_ta_{modo}/missionpack/qconsole.log" if modo in TA else LOG.format(modo=modo)
+
+
+def ruta_cadena(modo):
+    return f"{BASE}/missionpack/cfg-maps/nextmap_ta_{modo}.cfg" if modo in TA else CADENA.format(modo=modo)
+
+
+def ruta_cfg(modo):
+    return f"{BASE}/missionpack/cfg/yimq3a-ta-server.cfg" if modo in TA else CFG.format(modo=modo)
 RCON_HOST = os.environ.get("Q3_RCON_HOST", "127.0.0.1")
 SERVER_RE = re.compile(r"^Server: (\S+)\s*$")
 AAS_RE = re.compile(r"(?:aas file maps/([^\s.]+)\.aas is out of date|can't open maps/([^\s.]+)\.aas)", re.I)
@@ -181,7 +197,7 @@ def reiniciar_ctf():
 class Server:
     def __init__(self, modo, port):
         self.modo, self.port = modo, port
-        self.log = LOG.format(modo=modo)
+        self.log = ruta_log(modo)
         self.pos = os.path.getsize(self.log) if os.path.exists(self.log) else 0   # no releer historia vieja
         self.anterior = None          # mapa real de antes (para "volver")
         self.mapas, self.mtime_cadena, self.password = [], 0, ""
@@ -191,19 +207,19 @@ class Server:
 
     def cargar(self):
         """Relee la cadena y la contraseña si cambiaron (por si se regenera nextmap_<modo>.cfg)."""
-        ruta = CADENA.format(modo=self.modo)
+        ruta = ruta_cadena(self.modo)
         try:
             mt = os.path.getmtime(ruta)
         except OSError:
             return
         try:
-            mt_cfg = os.path.getmtime(CFG.format(modo=self.modo))
+            mt_cfg = os.path.getmtime(ruta_cfg(self.modo))
         except OSError:
             mt_cfg = 0
         if mt_cfg != getattr(self, "mtime_cfg", None):     # cambiaron la rconpassword (panel → 🔑 Rcon)
             self.mtime_cfg = mt_cfg
             try:
-                m = re.search(r'rconpassword\s+"([^"]+)"', open(CFG.format(modo=self.modo), errors="replace").read())
+                m = re.search(r'rconpassword\s+"([^"]+)"', open(ruta_cfg(self.modo), errors="replace").read())
                 self.password = m.group(1) if m else self.password
             except OSError:
                 pass
@@ -211,7 +227,7 @@ class Server:
             txt = open(ruta, errors="replace").read()
             pares = sorted((int(a), b) for a, b in re.findall(r'^set v(\d+) "(?:vstr aca ; )?map (\S+)', txt, re.M))
             self.mapas, self.mtime_cadena = [m for _, m in pares], mt
-            m = re.search(r'rconpassword\s+"([^"]+)"', open(CFG.format(modo=self.modo), errors="replace").read())
+            m = re.search(r'rconpassword\s+"([^"]+)"', open(ruta_cfg(self.modo), errors="replace").read())
             self.password = m.group(1) if m else ""
             print(f"[{self.modo}] {len(self.mapas)} mapas en la cadena", flush=True)
 
@@ -476,6 +492,8 @@ def vigilar_modos(servers):
     while True:
         time.sleep(MODO_INTERVALO)
         for s in servers:
+            if s.modo in TA:                 # mode_current es de CPMA
+                continue
             try:
                 esperado = modo_esperado(s.modo)
                 actual, humanos = estado_modo(s.port)
@@ -545,6 +563,8 @@ def vigilar_overtime(servers):
     while True:
         time.sleep(OT_INTERVALO)
         for s in servers:
+            if s.modo in TA:                 # overtime de CPMA: no aplica a Team Arena
+                continue
             try:
                 info = info_partida(s.port)
                 if not info or not s.password:

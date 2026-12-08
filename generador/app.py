@@ -313,7 +313,8 @@ def cfg_server(modo):
 
 
 # Team Arena (modos que lanza el launcher): puerto de cada uno
-TA_PUERTOS = {'oneflag': 28068, 'overload': 28069, 'harvester': 28070}
+TA_PUERTOS = {'oneflag': 27975, 'overload': 27976, 'harvester': 27977}        # los fijos (stack q3-team-arena)
+TA_PUERTOS_LAUNCHER = {'oneflag': 28068, 'overload': 28069, 'harvester': 28070}   # los que lanza el launcher
 
 
 def aplicar_ta(tipo):
@@ -321,9 +322,10 @@ def aplicar_ta(tipo):
     m = re.search(r'rconpassword\s+"([^"]+)"', cfg_server('ctf'))
     if not m:
         return 'sin rconpassword'
-    if not rcon(TA_PUERTOS[tipo], m.group(1), f'exec cfg-maps/nextmap_ta_{tipo}.cfg'):
-        return f'el server de Team Arena {tipo} no está prendido: la carga cuando lo lances'
-    return 'aplicado en vivo (al terminar la partida pasa al v1 de la lista)'
+    vivos = [p for p in (TA_PUERTOS[tipo], TA_PUERTOS_LAUNCHER[tipo]) if rcon(p, m.group(1), f'exec cfg-maps/nextmap_ta_{tipo}.cfg')]
+    if not vivos:
+        return f'el server de Team Arena {tipo} no está prendido: la carga al arrancar'
+    return f'aplicado en vivo en :{", :".join(map(str, vivos))} (el watcher acomoda el próximo en el cambio de mapa)'
 
 
 def generar_nextmap(modo, mapas, carpeta=None, inicio=True):
@@ -586,7 +588,7 @@ def generate_configs():
             # Team Arena: la rotación va a missionpack/cfg-maps/nextmap_ta_<modo>.cfg; la carga el launcher al lanzar ese modo
             nombres = [m['map'] for m in maps]
             ruta = generar_nextmap(f'ta_{map_type}', nombres, os.path.join(QUAKE3, 'missionpack', 'cfg-maps'), inicio=False)
-            nextmap = {'archivo': os.path.relpath(ruta, QUAKE3), 'server': f'Team Arena {map_type} (launcher :{TA_PUERTOS[map_type]})',
+            nextmap = {'archivo': os.path.relpath(ruta, QUAKE3), 'server': f'Team Arena {map_type} (fijo :{TA_PUERTOS[map_type]}, launcher :{TA_PUERTOS_LAUNCHER[map_type]})',
                        'mapas': len(nombres)}
             if params.get('aplicar', True):
                 nextmap['vivo'] = aplicar_ta(map_type)

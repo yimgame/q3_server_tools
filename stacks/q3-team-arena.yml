@@ -1,0 +1,131 @@
+# Quake III Team Arena — 3 servers FIJOS (fs_game missionpack), uno por modo propio de TA (2026-12-08).
+# Stack aparte del 59 (actualizar el 59 reinicia los 8 servers CPMA). Puertos 27975-27977 (27970 es el de prueba CTF).
+# Rotación: Quake3/missionpack/cfg-maps/nextmap_ta_<modo>.cfg (la arma el generador, pestañas One Flag / Overload /
+# Harvester). Cfg: missionpack/cfg/yimq3a-ta-server.cfg (rconpassword = la de todos, se cambia en el panel → 🔑 Rcon).
+# El watcher los sigue (alias next/prev, retomar la rotación tras un reinicio, AAS) y el panel los muestra como fijos.
+services:
+  quake3_ta_oneflag:
+    image: ubuntu:24.04
+    container_name: quake3_ta_oneflag
+    working_dir: /game
+    network_mode: host
+    environment:
+      - TZ=America/Argentina/Buenos_Aires
+    volumes:
+      - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - bash
+      - -lc
+      - |
+        chmod +x /game/ioq3ded.x86_64 || true
+        mkdir -p /game/instances/srv_ta_oneflag
+        /game/ioq3ded.x86_64 \
+        +set fs_basepath /game \
+        +set fs_homepath /game/instances/srv_ta_oneflag \
+        +set fs_game missionpack \
+        +set dedicated 2 \
+        +set net_port 27975 \
+        +set sv_allowDownload 1 \
+        +set sv_pure 0 \
+        +set sv_dlURL "https://q3dl.thrallguards.com.ar/" \
+        +set g_gametype 5 \
+        +set com_hunkMegs 512 \
+        +set com_zoneMegs 128 \
+        +set com_soundMegs 128 \
+        +exec cfg/yimq3a-ta-server.cfg \
+        +set sv_hostname "^1The Meg & Yim ^7TA One Flag CTF" \
+        +set logfile 2 \
+        +exec cfg-maps/nextmap_ta_oneflag.cfg \
+        +vstr v1
+    restart: unless-stopped
+
+  quake3_ta_overload:
+    image: ubuntu:24.04
+    container_name: quake3_ta_overload
+    working_dir: /game
+    network_mode: host
+    environment:
+      - TZ=America/Argentina/Buenos_Aires
+    volumes:
+      - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - bash
+      - -lc
+      - |
+        chmod +x /game/ioq3ded.x86_64 || true
+        mkdir -p /game/instances/srv_ta_overload
+        /game/ioq3ded.x86_64 \
+        +set fs_basepath /game \
+        +set fs_homepath /game/instances/srv_ta_overload \
+        +set fs_game missionpack \
+        +set dedicated 2 \
+        +set net_port 27976 \
+        +set sv_allowDownload 1 \
+        +set sv_pure 0 \
+        +set sv_dlURL "https://q3dl.thrallguards.com.ar/" \
+        +set g_gametype 6 \
+        +set com_hunkMegs 512 \
+        +set com_zoneMegs 128 \
+        +set com_soundMegs 128 \
+        +exec cfg/yimq3a-ta-server.cfg \
+        +set sv_hostname "^1The Meg & Yim ^7TA Overload" \
+        +set logfile 2 \
+        +exec cfg-maps/nextmap_ta_overload.cfg \
+        +vstr v1
+    restart: unless-stopped
+
+  quake3_ta_harvester:
+    image: ubuntu:24.04
+    container_name: quake3_ta_harvester
+    working_dir: /game
+    network_mode: host
+    environment:
+      - TZ=America/Argentina/Buenos_Aires
+    volumes:
+      - /mnt/ssd-jellyfin/gamesrv/Quake3:/game:rw
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - bash
+      - -lc
+      - |
+        chmod +x /game/ioq3ded.x86_64 || true
+        mkdir -p /game/instances/srv_ta_harvester
+        /game/ioq3ded.x86_64 \
+        +set fs_basepath /game \
+        +set fs_homepath /game/instances/srv_ta_harvester \
+        +set fs_game missionpack \
+        +set dedicated 2 \
+        +set net_port 27977 \
+        +set sv_allowDownload 1 \
+        +set sv_pure 0 \
+        +set sv_dlURL "https://q3dl.thrallguards.com.ar/" \
+        +set g_gametype 7 \
+        +set com_hunkMegs 512 \
+        +set com_zoneMegs 128 \
+        +set com_soundMegs 128 \
+        +exec cfg/yimq3a-ta-server.cfg \
+        +set sv_hostname "^1The Meg & Yim ^7TA Harvester" \
+        +set logfile 2 \
+        +exec cfg-maps/nextmap_ta_harvester.cfg \
+        +vstr v1
+    restart: unless-stopped
