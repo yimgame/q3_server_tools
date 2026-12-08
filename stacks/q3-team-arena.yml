@@ -1,7 +1,7 @@
 # Quake III Team Arena — 3 servers FIJOS (fs_game missionpack), uno por modo propio de TA (2026-12-08).
 # Stack aparte del 59 (actualizar el 59 reinicia los 8 servers CPMA). Puertos 27975-27977 (27970 es el de prueba CTF).
 # Rotación: Quake3/missionpack/cfg-maps/nextmap_ta_<modo>.cfg (la arma el generador, pestañas One Flag / Overload /
-# Harvester). Cfg: missionpack/cfg/yimq3a-ta-server.cfg (rconpassword = la de todos, se cambia en el panel → 🔑 Rcon).
+# Harvester). OJO: ioq3 aplica los "+set" ANTES de los +exec; para pisar la cfg usar "+sets"/"+seta". Cfg: missionpack/cfg/yimq3a-ta-server.cfg (rconpassword = la de todos, se cambia en el panel → 🔑 Rcon).
 # El watcher los sigue (alias next/prev, retomar la rotación tras un reinicio, AAS) y el panel los muestra como fijos.
 services:
   quake3_ta_oneflag:
@@ -40,7 +40,7 @@ services:
         +set com_zoneMegs 128 \
         +set com_soundMegs 128 \
         +exec cfg/yimq3a-ta-server.cfg \
-        +set sv_hostname "^1The Meg & Yim ^7TA One Flag CTF" \
+        +sets sv_hostname "^1The Meg & Yim ^7TA One Flag CTF" \
         +set logfile 2 \
         +exec cfg-maps/nextmap_ta_oneflag.cfg \
         +vstr v1
@@ -82,7 +82,7 @@ services:
         +set com_zoneMegs 128 \
         +set com_soundMegs 128 \
         +exec cfg/yimq3a-ta-server.cfg \
-        +set sv_hostname "^1The Meg & Yim ^7TA Overload" \
+        +sets sv_hostname "^1The Meg & Yim ^7TA Overload" \
         +set logfile 2 \
         +exec cfg-maps/nextmap_ta_overload.cfg \
         +vstr v1
@@ -124,7 +124,7 @@ services:
         +set com_zoneMegs 128 \
         +set com_soundMegs 128 \
         +exec cfg/yimq3a-ta-server.cfg \
-        +set sv_hostname "^1The Meg & Yim ^7TA Harvester" \
+        +sets sv_hostname "^1The Meg & Yim ^7TA Harvester" \
         +set logfile 2 \
         +exec cfg-maps/nextmap_ta_harvester.cfg \
         +vstr v1
