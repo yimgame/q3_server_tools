@@ -57,8 +57,11 @@ REINICIABLES = {c for _, c in FIJOS.values()} | {"quake3_ctf_nextmap_watcher", "
 COLOR_RE = re.compile(r"\^(x[0-9a-fA-F]{6}|.)")
 
 
+CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")   # p. ej. \x19 que rodea los nombres en el chat de equipo de TA
+
+
 def limpio(s):
-    return COLOR_RE.sub("", s or "")
+    return CONTROL_RE.sub("", COLOR_RE.sub("", s or ""))
 
 
 # ------------------------------------------------------------------ Docker por el socket
