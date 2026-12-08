@@ -11,6 +11,7 @@ La rcon password se lee de la cfg de cada server (igual que el watcher): nunca e
 Pensado para la LAN (sin login, igual que el launcher): no publicarlo a internet.
 """
 import glob
+from datetime import datetime
 import http.client
 import json
 import os
@@ -84,8 +85,9 @@ def docker(metodo, ruta, crudo=False):
         c.close()
 
 
-def docker_logs(nombre, lineas=150):
-    b = docker("GET", f"/containers/{nombre}/logs?stdout=1&stderr=1&tail={lineas}&timestamps=1", crudo=True)
+def docker_logs(nombre, lineas=150, desde=None):
+    extra = f"&since={desde}" if desde else ""
+    b = docker("GET", f"/containers/{nombre}/logs?stdout=1&stderr=1&tail={lineas}&timestamps=1{extra}", crudo=True)
     out, i = [], 0
     while i + 8 <= len(b):                         # flujo multiplexado de Docker (sin TTY)
         n = int.from_bytes(b[i + 4:i + 8], "big")
@@ -157,6 +159,70 @@ def rcon(modo, comando):
         raise RuntimeError("no encontré la rcon password en la cfg")
     r = udp(puerto, f"rcon {pw} {comando}".encode(), 2)
     return (r or "").replace("\xff\xff\xff\xffprint\n", "").strip()
+
+
+
+# ------------------------------------------------------------------ log de partidas de cada server (2026-12-08)
+# games.log de la instancia (el watcher lo comprime una vez por día en <mod>/logs/games-<fecha>.log.gz, 30 días).
+LOG_GZ_RE = re.compile(r"games-\d{4}-\d{2}-\d{2}\.log\.gz")
+
+
+def dir_instancia(modo):
+    if modo not in FIJOS:
+        raise ValueError("modo inválido")
+    return os.path.join(BASE, "instances", f"srv_ta_{modo}", "missionpack") if modo in TA else \
+        os.path.join(BASE, "instances", f"srv_{modo}", "cpma")
+
+
+def api_log(modo, n=400):
+    d = dir_instancia(modo)
+    ruta = os.path.join(d, "games.log")
+    lineas, tam = [], 0
+    try:
+        tam = os.path.getsize(ruta)
+        with open(ruta, "rb") as f:
+            f.seek(max(0, tam - 400_000))
+            lineas = f.read().decode("latin-1").splitlines()[-max(50, min(n, 3000)):]
+    except OSError:
+        pass
+    archivos = []
+    for f in sorted(glob.glob(os.path.join(d, "logs", "games-*.log.gz")), reverse=True):
+        archivos.append({"nombre": os.path.basename(f), "mb": round(os.path.getsize(f) / 1048576, 2)})
+    return {"modo": modo, "lineas": [limpio(l) for l in lineas], "tam_kb": round(tam / 1024), "archivos": archivos}
+
+
+
+# ------------------------------------------------------------------ consola de cada server fijo (2026-12-08)
+# Lo que muestra el server (la salida del container, igual que la consola del launcher) y comandos por rcon.
+def api_consola(modo, desde=""):
+    if modo not in FIJOS:
+        raise ValueError("modo inválido")
+    try:
+        t = float(desde) if desde else None
+    except ValueError:
+        t = None
+    lineas = docker_logs(FIJOS[modo][1], 300 if t is None else 2000, int(t) if t else None)
+    out, ultimo = [], t or 0
+    for l in lineas:
+        marca, _, texto = l.partition(" ")
+        try:
+            ts = datetime.fromisoformat(marca.replace("Z", "+00:00")[:26] + "+00:00" if "." in marca else marca.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            ts = 0
+        if t and ts and ts <= t:
+            continue
+        ultimo = max(ultimo, ts)
+        out.append(limpio(texto))
+    return {"lineas": out, "desde": ultimo}
+
+
+def consola_comando(modo, comando):
+    comando = (comando or "").strip()
+    if modo not in FIJOS or not comando or len(comando) > 300 or "\n" in comando:
+        raise ValueError("comando inválido")
+    if re.match(r"(?i)\s*rconpassword\b", comando):
+        raise ValueError("la clave rcon se cambia desde la solapa 🔑 Rcon (así se actualiza en todos lados)")
+    return {"ok": True, "respuesta": limpio(rcon(modo, comando))}
 
 
 # ------------------------------------------------------------------ rconpassword de TODOS los servers (2026-12-08)
@@ -778,6 +844,33 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(api_servers())
             if ruta == "/api/rcon":
                 return self._json(api_rcon_estado())
+            if ruta == "/api/consola":
+                q = parse_qs(urlparse(self.path).query)
+                return self._json(api_consola(q.get("modo", [""])[0], q.get("desde", [""])[0]))
+            if ruta == "/api/log":
+                q = parse_qs(urlparse(self.path).query)
+                return self._json(api_log(q.get("modo", [""])[0], int(q.get("n", ["400"])[0] or 400)))
+            if ruta == "/api/log/bajar":                    # un día comprimido (.log.gz)
+                q = parse_qs(urlparse(self.path).query)
+                nombre = q.get("archivo", [""])[0]
+                if not LOG_GZ_RE.fullmatch(nombre):
+                    return self._json({"error": "archivo inválido"}, 400)
+                modo = q.get("modo", [""])[0]
+                f = os.path.join(dir_instancia(modo), "logs", nombre)
+                if not os.path.isfile(f):
+                    return self._json({"error": "no existe"}, 404)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/gzip")
+                self.send_header("Content-Disposition", f'attachment; filename="{modo}-{nombre}"')
+                self.send_header("Content-Length", str(os.path.getsize(f)))
+                self.end_headers()
+                with open(f, "rb") as fh:
+                    while True:
+                        b = fh.read(1 << 20)
+                        if not b:
+                            break
+                        self.wfile.write(b)
+                return
             if ruta == "/api/watcher":
                 return self._json(api_watcher())
             if ruta == "/api/fastdl":
@@ -829,6 +922,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "mensaje": f"{nombre} reiniciado"})
             if u.path == "/api/aas/compilar":
                 return self._json(aas_compilar(q.get("mapa", ""), q.get("modo", "")))
+            if u.path == "/api/consola":
+                largo = int(self.headers.get("Content-Length") or 0)
+                cuerpo = json.loads(self.rfile.read(min(largo, 10_000)) or b"{}")
+                try:
+                    return self._json(consola_comando(cuerpo.get("modo", ""), cuerpo.get("comando", "")))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if u.path == "/api/rcon":
                 largo = int(self.headers.get("Content-Length") or 0)
                 cuerpo = json.loads(self.rfile.read(min(largo, 10_000)) or b"{}")

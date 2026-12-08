@@ -68,6 +68,30 @@
   button.rot { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 4px; padding: 2px 9px; border-radius: 999px; border: 1px solid #1f3f5a; background: #0f1e2a; color: var(--info); font: 12px system-ui, sans-serif; cursor: pointer; }
   button.rot:hover { border-color: var(--info); }
   button.rot b { font-family: var(--mono); color: var(--texto); }
+  #con-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: none; align-items: flex-start; justify-content: center; z-index: 9; padding: 24px 12px; overflow: auto; }
+  #con-caja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; width: min(1100px, 100%); padding: 16px; position: relative; }
+  #con-caja h3 { margin: 0 34px 10px 0; font-size: 16px; }
+  #con-cerrar { position: absolute; top: 10px; right: 12px; background: transparent; border: 0; color: var(--tenue); font-size: 20px; cursor: pointer; }
+  .con-pantalla { background: #07090d; border: 1px solid var(--borde); border-radius: 10px; height: 58vh; overflow: auto; padding: 10px 12px;
+    font: 12.5px/1.45 var(--mono); color: #b8c4d6; white-space: pre-wrap; word-break: break-word; }
+  .con-pantalla .yo { color: var(--acento); font-weight: 700; } .con-pantalla .resp { color: #8fe3b0; }
+  .con-pantalla .chat { color: #ffd166; } .con-pantalla .kill { color: #9aa6b8; } .con-pantalla .err { color: #ff7b72; }
+  .con-linea { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .con-prompt { font: 700 16px var(--mono); color: var(--acento); }
+  #con-input { flex: 1; background: #07090d; color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 8px 10px; font: 13px var(--mono); }
+  #con-input:focus { outline: none; border-color: var(--acento); }
+  .con-rapidos { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+  #log-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: none; align-items: flex-start; justify-content: center; z-index: 8; padding: 24px 12px; overflow: auto; }
+  #log-caja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; width: min(1100px, 100%); padding: 16px; position: relative; }
+  #log-caja h3 { margin: 0 34px 10px 0; font-size: 16px; }
+  #log-cerrar { position: absolute; top: 10px; right: 12px; background: transparent; border: 0; color: var(--tenue); font-size: 20px; cursor: pointer; }
+  .log-barra { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 8px; font-size: 13px; }
+  .log-barra input[type=text], #log-buscar { background: var(--panel2); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 5px 9px; flex: 1 1 200px; }
+  #log-pre { max-height: 60vh; min-height: 200px; }
+  #log-pre .kill { color: #c9ced8; } #log-pre .chat { color: #ffd166; } #log-pre .con { color: #7cc4ff; } #log-pre .juego { color: #ff9f68; font-weight: 700; } #log-pre .otro { color: var(--tenue); }
+  #log-dias { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  #log-dias a { font: 12px var(--mono); color: var(--texto); background: var(--panel2); border: 1px solid var(--borde); border-radius: 8px; padding: 4px 8px; text-decoration: none; }
+  #log-dias a:hover { border-color: var(--acento); }
   #rot-fondo { position: fixed; inset: 0; background: rgba(0,0,0,.72); display: none; align-items: flex-start; justify-content: center; z-index: 8; padding: 24px 12px; overflow: auto; }
   #rot-caja { background: var(--panel); border: 1px solid var(--borde); border-radius: 14px; width: min(1100px, 100%); padding: 16px; position: relative; }
   #rot-caja h3 { margin: 0 34px 10px 0; font-size: 16px; }
@@ -200,6 +224,43 @@
     <div class="rot-grilla" id="rot-grilla"></div>
   </div>
 </div>
+<div id="log-fondo" onclick="if (event.target === this) cerrarLog()">
+  <div id="log-caja">
+    <button id="log-cerrar" onclick="cerrarLog()" title="cerrar">✕</button>
+    <h3 id="log-titulo">Log de partidas</h3>
+    <div class="log-barra">
+      <label><input type="checkbox" data-t="kill" checked> 💀 Muertes</label>
+      <label><input type="checkbox" data-t="chat" checked> 💬 Chat</label>
+      <label><input type="checkbox" data-t="con" checked> 🔌 Entradas / salidas</label>
+      <label><input type="checkbox" data-t="juego" checked> 🏁 Partidas / mapas</label>
+      <label><input type="checkbox" data-t="otro"> ⋯ Resto</label>
+      <input id="log-buscar" placeholder="buscar (jugador, arma, mapa…)">
+      <button class="b" onclick="cargarLog()">↻</button>
+    </div>
+    <pre class="log" id="log-pre"></pre>
+    <div class="sub" id="log-info"></div>
+    <div id="log-dias"></div>
+  </div>
+</div>
+<div id="con-fondo" onclick="if (event.target === this) cerrarConsola()">
+  <div id="con-caja">
+    <button id="con-cerrar" onclick="cerrarConsola()" title="cerrar">✕</button>
+    <h3 id="con-titulo">Consola</h3>
+    <div class="con-pantalla" id="con-pantalla"></div>
+    <form class="con-linea" onsubmit="mandarConsola(event)">
+      <span class="con-prompt" id="con-prompt">]</span>
+      <input id="con-input" autocomplete="off" spellcheck="false" placeholder="comando (ej: status, say hola, map q3dm6, addbot sarge 4)">
+      <button class="b">Enviar</button>
+    </form>
+    <div class="con-rapidos">
+      <button class="b" onclick="comandoRapido('status')">status</button>
+      <button class="b" onclick="comandoRapido('serverinfo')">serverinfo</button>
+      <button class="b" onclick="comandoRapido('vstr actual')">mapa actual</button>
+      <button class="b" onclick="comandoRapido('vstr next')">siguiente mapa</button>
+      <span class="sub">↑/↓ recorre los comandos anteriores · los comandos van por rcon</span>
+    </div>
+  </div>
+</div>
 <div id="toast"></div>
 <script>
 const $ = (s) => document.querySelector(s);
@@ -254,6 +315,8 @@ async function cargarServers() {
     const b = `<button class="b" onclick="mapa('${s.modo}','anterior')">⏮ Anterior</button>
       <button class="b" onclick="mapa('${s.modo}','siguiente')">Siguiente ⏭</button>
       <button class="b" onclick="mapa('${s.modo}','volver')" title="vuelve al mapa de antes">↩ Volver</button>
+      <button class="b" onclick="abrirConsola('${s.modo}')" title="Consola del server: lo que muestra en vivo y comandos (rcon)">🖥️ Consola</button>
+      <button class="b" onclick="abrirLog('${s.modo}')" title="Log de partidas (en vivo y días anteriores)">📜 Log</button>
       <button class="b peligro" onclick="reiniciar('${s.container}')">⟳ Reiniciar</button>`;
     const r = s.rotacion, rot = r && r.total ? `<button class="rot" onclick="abrirRot('${s.modo}')" title="Ver la rotación y saltar a otro mapa">🗺️ Mapa <b>${r.pos || "?"}/${r.total}</b>${r.pos ? "" : " · fuera de la lista"}</button>` : "";
     return tarjetaServer(NOMBRES[s.modo] || s.modo, `${s.container} · puerto ${e ? e.puerto : ""}${e ? " · " + e.host : ""}`, e, s.docker, b, rot);
@@ -445,6 +508,91 @@ async function abrirRot(modo) {
   try { ROT = await api(`/api/rotacion?modo=${encodeURIComponent(modo)}`); pintarRot(); }
   catch (e) { $("#rot-grilla").innerHTML = `<div class="sub" style="color:var(--mal)">${esc(e.message)}</div>`; }
 }
+// ---- consola del server fijo: su salida en vivo (cada 2 s) y comandos por rcon
+let CON = { modo: "", desde: "", timer: null, hist: [], i: -1 };
+function claseConsola(l) {
+  if (/^\s*(broadcast: print|Kill:)/.test(l) && /killed|Kill:/.test(l)) return "kill";
+  if (/\b(say|sayteam|tell):/.test(l)) return "chat";
+  if (/(error|warning|couldn't|fatal)/i.test(l)) return "err";
+  return "";
+}
+function agregarConsola(lineas, clase) {
+  const p = $("#con-pantalla"), abajo = p.scrollTop + p.clientHeight >= p.scrollHeight - 40;
+  p.insertAdjacentHTML("beforeend", lineas.map((l) => `<div class="${clase || claseConsola(l)}">${esc(l) || "&nbsp;"}</div>`).join(""));
+  while (p.childElementCount > 3000) p.firstElementChild.remove();
+  if (abajo || clase) p.scrollTop = p.scrollHeight;
+}
+async function leerConsola() {
+  try {
+    const d = await api(`/api/consola?modo=${CON.modo}&desde=${CON.desde}`);
+    if (d.lineas.length) agregarConsola(d.lineas);
+    if (d.desde) CON.desde = d.desde;
+  } catch (e) { /* el server puede estar reiniciando */ }
+}
+function abrirConsola(modo) {
+  CON.modo = modo; CON.desde = "";
+  $("#con-titulo").textContent = `🖥️ Consola — ${NOMBRES[modo] || modo}`;
+  $("#con-pantalla").innerHTML = ""; $("#con-fondo").style.display = "flex";
+  leerConsola(); clearInterval(CON.timer); CON.timer = setInterval(leerConsola, 2000);
+  setTimeout(() => $("#con-input").focus(), 50);
+}
+function cerrarConsola() { $("#con-fondo").style.display = "none"; clearInterval(CON.timer); CON.timer = null; }
+async function comandoConsola(c) {
+  agregarConsola(["] " + c], "yo");
+  try {
+    const d = await api("/api/consola", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ modo: CON.modo, comando: c }) });
+    agregarConsola((d.respuesta || "(sin respuesta de texto)").split("\n"), "resp");
+  } catch (e) { agregarConsola(["✖ " + e.message], "err"); }
+  setTimeout(leerConsola, 800);
+}
+function mandarConsola(ev) {
+  ev.preventDefault();
+  const c = $("#con-input").value.trim(); if (!c) return;
+  CON.hist.push(c); CON.i = CON.hist.length; $("#con-input").value = "";
+  comandoConsola(c);
+}
+function comandoRapido(c) { comandoConsola(c); }
+document.addEventListener("keydown", (e) => {
+  if (e.target.id !== "con-input" || !CON.hist.length) return;
+  if (e.key === "ArrowUp") { CON.i = Math.max(0, CON.i - 1); e.target.value = CON.hist[CON.i] || ""; e.preventDefault(); }
+  if (e.key === "ArrowDown") { CON.i = Math.min(CON.hist.length, CON.i + 1); e.target.value = CON.hist[CON.i] || ""; e.preventDefault(); }
+  if (e.key === "Escape") cerrarConsola();
+});
+
+// ---- log de partidas del server (games.log de su instancia; días anteriores comprimidos)
+let LOG = { modo: "", d: null };
+function tipoLinea(l) {
+  if (/\bKill:/.test(l)) return "kill";
+  if (/\b(say|sayteam|tell):/.test(l)) return "chat";
+  if (/\bClient(Connect|Disconnect|Begin):|\bClientUserinfoChanged:/.test(l)) return /ClientUserinfoChanged/.test(l) ? "otro" : "con";
+  if (/\b(InitGame|Exit|ShutdownGame|Warmup|score|red:|blue:|CTF:|Item: \d+ team_)/i.test(l)) return "juego";
+  return "otro";
+}
+async function abrirLog(modo) {
+  LOG.modo = modo;
+  $("#log-titulo").textContent = `Log de partidas — ${NOMBRES[modo] || modo}`;
+  $("#log-fondo").style.display = "flex";
+  cargarLog();
+}
+async function cargarLog() {
+  try { LOG.d = await api(`/api/log?modo=${LOG.modo}&n=1500`); pintarLog(); } catch (e) { $("#log-pre").textContent = "error: " + e.message; }
+}
+function pintarLog() {
+  const d = LOG.d; if (!d) return;
+  const vis = new Set([...document.querySelectorAll(".log-barra input[data-t]:checked")].map((x) => x.dataset.t));
+  const q = $("#log-buscar").value.trim().toLowerCase();
+  const lin = d.lineas.map((l) => [tipoLinea(l), l]).filter(([t, l]) => vis.has(t) && (!q || l.toLowerCase().includes(q)));
+  const pre = $("#log-pre");
+  pre.innerHTML = lin.map(([t, l]) => `<span class="${t}">${esc(l)}</span>`).join("\n") || "(nada con ese filtro)";
+  pre.scrollTop = pre.scrollHeight;
+  $("#log-info").textContent = `${lin.length} de ${d.lineas.length} líneas recientes · games.log actual ${d.tam_kb} KB · se comprime una vez por día (5 h) y se guardan 30 días`;
+  $("#log-dias").innerHTML = d.archivos.length ? "<span class='sub'>Días anteriores (comprimidos):</span>" +
+    d.archivos.map((a) => `<a href="/api/log/bajar?modo=${encodeURIComponent(d.modo)}&archivo=${encodeURIComponent(a.nombre)}" title="${a.mb} MB">⬇ ${esc(a.nombre.slice(6, 16))} · ${a.mb} MB</a>`).join("")
+    : "<span class='sub'>Todavía no hay días comprimidos.</span>";
+}
+document.querySelectorAll(".log-barra input[data-t]").forEach((x) => (x.onchange = pintarLog));
+document.addEventListener("input", (e) => { if (e.target.id === "log-buscar") pintarLog(); });
+function cerrarLog() { $("#log-fondo").style.display = "none"; LOG.d = null; }
 function cerrarRot() { $("#rot-fondo").style.display = "none"; ROT = null; }
 function pintarRot() {
   const d = ROT, act = d.mapas.find((m) => m.n === d.pos) || { bsp: d.actual, longname: "", levelshot: "" };
