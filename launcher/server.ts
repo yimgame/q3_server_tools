@@ -104,6 +104,22 @@ function mapExists(bsp: string, pk3: string): boolean {
 //               que este launcher crea vía el socket de Docker -- son rutas distintas a propósito).
 // rcon de los servers fijos: en .env (gitignorado), nunca en el código (el repo es público)
 const RCON_PASSWORD = process.env.Q3_RCON_PASSWORD || "";
+// La clave rcon sale de la cfg del CTF (la misma de todos los servers; se cambia desde el panel → 🔑 Rcon).
+// Q3_RCON_PASSWORD del .env queda solo de respaldo si no se puede leer la cfg.
+let rconCache = { mtime: -1, clave: '' };
+function rconClave(): string {
+    try {
+        const f = path.join(process.env.Q3_PATH || '/quake3', 'cpma', 'cfg', 'yimq3a-cpma-ctf-server-gemini.cfg');
+        const mt = statSync(f).mtimeMs;
+        if (mt !== rconCache.mtime) {
+            const m = readFileSync(f, 'latin1').match(/rconpassword\s+"([^"]+)"/i);
+            rconCache = { mtime: mt, clave: m ? m[1] : '' };
+        }
+        return rconCache.clave || RCON_PASSWORD;
+    } catch {
+        return RCON_PASSWORD;
+    }
+}
 const { Q3_PATH, Q3_HOST_PATH, Q3_HOST_IP, BASEQ3_PATH, LOCAL_MAPS_FTP, SERVER_DL_URL, MAP_CONFIGS_PATH, MOD_CONFIGS_PATH } = process.env;
 
 const docker = new Docker({ socketPath: '/var/run/docker.sock' });
@@ -902,13 +918,27 @@ io.on('connection', (socket) => {
                 socket.emit('console_line', { mode, text: '[Modo desconocido]' });
                 return;
             }
-            const reply = await sendRcon(profile.port, profile.rconPassword, command);
+            const reply = await sendRcon(profile.port, rconClave(), command);
             socket.emit('console_line', { mode, text: reply ? reply.replace(/^\xff\xff\xff\xffprint\n?/, '') : `[Comando enviado, sin respuesta de texto: ${command}]` });
             return;
         }
-        const stream = stdinStreams[mode];
+        let stream = stdinStreams[mode];
         if (!stream) {
-            socket.emit('console_line', { mode, text: '[No hay conexión de consola activa a este server]' });
+            // El launcher se reinició (deploy / reinicio del host) y el server siguió corriendo: la conexión de
+            // stdin se pierde porque vive en memoria. Se vuelve a adjuntar al container; si no se puede, va por rcon.
+            try {
+                const c = docker.getContainer(`q3launcher-${mode}`);
+                if ((await c.inspect()).State.Running) {
+                    stream = await c.attach({ stream: true, stdin: true, stdout: false, stderr: false, hijack: true });
+                    stdinStreams[mode] = stream;
+                }
+            } catch (e: any) { /* sin container o sin attach: rcon */ }
+        }
+        if (!stream) {
+            const profile = PROFILES[mode];
+            const reply = profile ? await sendRcon(profile.port, rconClave(), command) : null;
+            socket.emit('console_line', { mode, text: reply ? reply.replace(/^\xff\xff\xff\xffprint\n?/, '')
+                : (profile ? `[Comando enviado por rcon, sin respuesta de texto: ${command}]` : '[No hay conexión de consola activa a este server]') });
             return;
         }
         try {
@@ -970,7 +1000,7 @@ io.on('connection', (socket) => {
         const safeMap = sanitize(map, '');
         if (!safeMap) return;
         socket.emit('status', `🗺️ Cambiando ${mode.toUpperCase()} a ${safeMap}...`);
-        await sendRcon(profile.port, profile.rconPassword, `map ${safeMap}`);
+        await sendRcon(profile.port, rconClave(), `map ${safeMap}`);
         socket.emit('status', `✅ ${mode.toUpperCase()} → ${safeMap}`);
     });
 });
@@ -1189,7 +1219,7 @@ app.post('/api/permanent-servers/:mode/set-map', express.json(), async (req, res
     const map = sanitize(req.body?.map, '');
     if (!map) return res.status(400).json({ error: 'Falta "map" en el body' });
 
-    await sendRcon(profile.port, profile.rconPassword, `map ${map}`);
+    await sendRcon(profile.port, rconClave(), `map ${map}`);
     res.json({ ok: true, mode: modeKey, map });
 });
 

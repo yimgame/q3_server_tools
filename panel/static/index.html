@@ -97,6 +97,7 @@
     <button data-s="ftp">📂 FTP</button>
     <button data-s="fastdl">📦 FastDL</button>
     <button data-s="compose">🧩 Compose</button>
+    <button data-s="rcon">🔑 Rcon</button>
   </nav>
   <div class="derecha" id="reloj"></div>
 </header>
@@ -165,6 +166,24 @@
     </div>
     <h2>Últimas descargas</h2>
     <pre class="log" id="fastdl-log"></pre>
+  </section>
+
+  <section class="solapa" id="s-rcon">
+    <div class="tarjeta" style="max-width:760px">
+      <h3>🔑 Clave rcon de todos los servers</h3>
+      <p class="sub" style="white-space:normal">Una sola clave para los 8 servers fijos, los que lanza el launcher (CPMA y Team Arena) y las
+        herramientas (watcher, generador, launcher y este panel, que la leen de las cfg). Al cambiarla se reemplaza en cada .cfg que tenga la
+        clave actual (las que tienen otra clave no se tocan; queda un respaldo en <span class="mono">tools/rcon_respaldo-…</span>) y se cambia
+        <b>en vivo</b> en los servers prendidos, sin reiniciarlos.</p>
+      <div id="rcon-estado" class="sub">Cargando…</div>
+      <div class="barra" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px">
+        <input id="rcon-actual" type="password" placeholder="Clave actual" autocomplete="current-password">
+        <input id="rcon-nueva" type="password" placeholder="Clave nueva (8 a 40)" autocomplete="new-password">
+        <input id="rcon-nueva2" type="password" placeholder="Repetir la nueva" autocomplete="new-password">
+        <button class="b peligro" onclick="cambiarRcon()">Cambiar en todos</button>
+      </div>
+      <pre class="log" id="rcon-res" style="display:none;max-height:300px"></pre>
+    </div>
   </section>
 
   <section class="solapa" id="s-compose">
@@ -341,7 +360,7 @@ async function cargarCompose() {
   $("#compose").innerHTML = d.map((f, i) => `<details class="tarjeta" style="margin-bottom:10px" ${i === 0 ? "open" : ""}><summary><b>${esc(f.archivo)}</b></summary><pre class="log">${esc(f.texto)}</pre></details>`).join("");
 }
 
-const CARGAS = { servers: cargarServers, watcher: cargarWatcher, ftp: cargarFtp, fastdl: cargarFastdl, compose: cargarCompose };
+const CARGAS = { rcon: cargarRcon, servers: cargarServers, watcher: cargarWatcher, ftp: cargarFtp, fastdl: cargarFastdl, compose: cargarCompose };
 async function refrescar() {
   const f = CARGAS[actual]; if (!f) return;
   try { await f(); $("#reloj").textContent = "actualizado " + new Date().toLocaleTimeString("es-AR"); }
@@ -385,6 +404,26 @@ async function compilarAas(mapa, modo) {
   if (jugando && !confirm(`${modo.toUpperCase()} está jugando ${mapa}: cuando termine de compilar se recarga el mapa (la partida arranca de nuevo). ¿Sigo?`)) return;
   try { const d = await api(`/api/aas/compilar?mapa=${encodeURIComponent(mapa)}&modo=${encodeURIComponent(modo)}`, { method: "POST" }); toast("✔ " + d.mensaje); AAS.t = 0; setTimeout(refrescar, 1500); }
   catch (e) { toast("✖ " + e.message); }
+}
+// ---- clave rcon de todos los servers
+async function cargarRcon() {
+  const d = await api("/api/rcon");
+  $("#rcon-estado").innerHTML = d.cargada
+    ? `La clave actual está en <b>${d.archivos.length}</b> archivo(s) de configuración${d.otras ? ` · ${d.otras} cfg con otra clave (no se tocan)` : ""} · <b>${d.servidores.length}</b> server(s) prendido(s) se actualizan en vivo.`
+    : "No encontré la clave en la cfg del CTF.";
+}
+async function cambiarRcon() {
+  const actual = $("#rcon-actual").value, nueva = $("#rcon-nueva").value;
+  if (nueva !== $("#rcon-nueva2").value) return toast("✖ La clave nueva no coincide al repetirla");
+  if (!confirm("¿Cambiar la clave rcon en todas las cfg y en los servers prendidos?")) return;
+  try {
+    const d = await api("/api/rcon", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ actual, nueva }) });
+    const vivo = d.en_vivo.map((x) => `  ${x.puerto}: ${x.ok ? "✔" : "✖ no confirmó"}`).join("\n");
+    $("#rcon-res").style.display = "block";
+    $("#rcon-res").textContent = `✔ Clave cambiada en ${d.archivos.length} archivo(s) (respaldo en ${d.respaldo}):\n` + d.archivos.map((x) => "  " + x).join("\n") + `\n\nEn vivo:\n${vivo || "  (no había servers prendidos)"}`;
+    ["#rcon-actual", "#rcon-nueva", "#rcon-nueva2"].forEach((x) => ($(x).value = ""));
+    toast("✔ Clave rcon cambiada"); cargarRcon();
+  } catch (e) { toast("✖ " + e.message); }
 }
 async function reiniciar(c) {
   if (!confirm(`¿Reiniciar ${c}? Los jugadores conectados se cortan unos segundos.`)) return;

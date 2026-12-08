@@ -196,6 +196,17 @@ class Server:
             mt = os.path.getmtime(ruta)
         except OSError:
             return
+        try:
+            mt_cfg = os.path.getmtime(CFG.format(modo=self.modo))
+        except OSError:
+            mt_cfg = 0
+        if mt_cfg != getattr(self, "mtime_cfg", None):     # cambiaron la rconpassword (panel → 🔑 Rcon)
+            self.mtime_cfg = mt_cfg
+            try:
+                m = re.search(r'rconpassword\s+"([^"]+)"', open(CFG.format(modo=self.modo), errors="replace").read())
+                self.password = m.group(1) if m else self.password
+            except OSError:
+                pass
         if mt != self.mtime_cadena:
             txt = open(ruta, errors="replace").read()
             pares = sorted((int(a), b) for a, b in re.findall(r'^set v(\d+) "(?:vstr aca ; )?map (\S+)', txt, re.M))

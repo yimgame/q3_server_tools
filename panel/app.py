@@ -15,6 +15,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import socket
 import threading
 import time
@@ -147,6 +148,85 @@ def rcon(modo, comando):
         raise RuntimeError("no encontré la rcon password en la cfg")
     r = udp(puerto, f"rcon {pw} {comando}".encode(), 2)
     return (r or "").replace("\xff\xff\xff\xffprint\n", "").strip()
+
+
+# ------------------------------------------------------------------ rconpassword de TODOS los servers (2026-12-08)
+# Una sola clave para los 8 fijos, los que lanza el launcher (CPMA y Team Arena) y el watcher/generador/launcher,
+# que la leen de las cfg. Cambiarla acá reemplaza la clave actual en cada .cfg que la tenga (cfg de CPMA, la de Team
+# Arena y los q3config_server.cfg de cada instancia; las cfg con OTRA clave no se tocan) y la cambia en vivo en los
+# servers prendidos, sin reiniciarlos. Hace falta saber la clave actual.
+RCON_RE = re.compile(r'(?im)^(\s*(?:seta?\s+|sets\s+)?rconpassword\s+)("?)([^"\s]+)("?)')
+CLAVE_OK = re.compile(r"[A-Za-z0-9_.@#%+=!\-]{8,40}")
+
+
+def _archivos_rcon():
+    pat = ["*/cfg/*.cfg", "*/*.cfg", "*.cfg", "instances/*/*/*.cfg"]
+    vistos = set()
+    for p in pat:
+        for f in glob.glob(os.path.join(BASE, p)):
+            r = os.path.realpath(f)
+            if ".bak" in f or r in vistos or not os.path.isfile(f):
+                continue
+            vistos.add(r)
+            yield f
+
+
+def api_rcon_estado():
+    actual = rcon_password("ctf")
+    con, otras = [], 0
+    for f in _archivos_rcon():
+        try:
+            t = open(f, errors="replace").read()
+        except OSError:
+            continue
+        claves = {m.group(3) for m in RCON_RE.finditer(t)}
+        if actual and actual in claves:
+            con.append(os.path.relpath(f, BASE))
+        elif claves:
+            otras += 1
+    servidores = []
+    for p in [v[0] for v in FIJOS.values()] + list(BAJO_DEMANDA):
+        e = getstatus(p)
+        if e:
+            servidores.append({"puerto": p, "host": e["host"], "mapa": e["mapa"]})
+    return {"cargada": bool(actual), "archivos": sorted(con), "otras": otras, "servidores": servidores}
+
+
+def cambiar_rcon(actual, nueva):
+    vigente = rcon_password("ctf")
+    if not vigente or not secrets.compare_digest(str(actual or ""), vigente):
+        raise ValueError("La clave actual no coincide.")
+    if not CLAVE_OK.fullmatch(nueva or ""):
+        raise ValueError("La clave nueva: 8 a 40 caracteres, letras, números y _ . @ # % + = ! - (sin espacios ni comillas).")
+    if nueva == vigente:
+        raise ValueError("La clave nueva es igual a la actual.")
+    respaldo = os.path.join(BASE, "tools", "rcon_respaldo-" + time.strftime("%Y%m%d-%H%M%S"))
+    cambiados = []
+    for f in _archivos_rcon():
+        try:
+            t = open(f, errors="replace").read()
+        except OSError:
+            continue
+        if not any(m.group(3) == vigente for m in RCON_RE.finditer(t)):
+            continue
+        rel = os.path.relpath(f, BASE)
+        os.makedirs(os.path.dirname(os.path.join(respaldo, rel)), exist_ok=True)
+        open(os.path.join(respaldo, rel), "w").write(t)
+        nuevo = RCON_RE.sub(lambda m: f'{m.group(1)}"{nueva}"' if m.group(3) == vigente else m.group(0), t)
+        with open(f, "r+") as fh:                          # r+ para no cambiarle el dueño en el share
+            fh.write(nuevo)
+            fh.truncate()
+        cambiados.append(rel)
+    en_vivo = []
+    for p in [v[0] for v in FIJOS.values()] + list(BAJO_DEMANDA):
+        if not getstatus(p):
+            continue
+        udp(p, f'rcon {vigente} rconpassword "{nueva}"'.encode(), 2)
+        r = udp(p, f"rcon {nueva} echo rcon-ok".encode(), 2) or ""
+        en_vivo.append({"puerto": p, "ok": "rcon-ok" in r})
+    print(f"[rcon] clave cambiada en {len(cambiados)} archivos y {sum(x['ok'] for x in en_vivo)}/{len(en_vivo)} servers "
+          f"(respaldo {respaldo})", flush=True)
+    return {"ok": True, "archivos": cambiados, "en_vivo": en_vivo, "respaldo": os.path.relpath(respaldo, BASE)}
 
 
 # ------------------------------------------------------------------ datos de cada solapa
@@ -686,6 +766,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if ruta == "/api/servers":
                 return self._json(api_servers())
+            if ruta == "/api/rcon":
+                return self._json(api_rcon_estado())
             if ruta == "/api/watcher":
                 return self._json(api_watcher())
             if ruta == "/api/fastdl":
@@ -737,6 +819,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "mensaje": f"{nombre} reiniciado"})
             if u.path == "/api/aas/compilar":
                 return self._json(aas_compilar(q.get("mapa", ""), q.get("modo", "")))
+            if u.path == "/api/rcon":
+                largo = int(self.headers.get("Content-Length") or 0)
+                cuerpo = json.loads(self.rfile.read(min(largo, 10_000)) or b"{}")
+                try:
+                    return self._json(cambiar_rcon(cuerpo.get("actual"), cuerpo.get("nueva")))
+                except ValueError as e:
+                    return self._json({"error": str(e)}, 400)
             if u.path == "/api/ftp/mover":
                 largo = int(self.headers.get("Content-Length") or 0)
                 cuerpo = json.loads(self.rfile.read(min(largo, 1_000_000)) or b"{}")
