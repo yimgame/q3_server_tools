@@ -62,6 +62,9 @@ con una key de forced command. Sin key, esta parte no hace nada.
 | `Q3_AAS_INALCANZABLES` | `8` | avisos «not reachable for bots» en una carga para recompilar el AAS |
 | `Q3_RETOMAR` | `1` | `0` apaga «retomar la rotación donde quedó» después de un reinicio |
 | `Q3_RETOMAR_FRENO` | `300` | segundos: si el mismo mapa ya se retomó hace menos que esto, arranca normal (mapa que tira el server) |
+| `Q3_LOGS` | `1` | `0` apaga la rotación diaria de los games.log |
+| `Q3_LOGS_HORA` | `5` | hora (del container) desde la que rota una vez por día |
+| `Q3_LOGS_DIAS` | `30` | días de logs comprimidos que se guardan |
 | `Q3_BSPC` | `$Q3_BASE/tools/bspc-ttimo` | binario de bspc |
 | `Q3_SALUD_SERVER` / `Q3_SSH_KEY` / `Q3_SSH_HOST` | `ctf` / `/root/.ssh/watcher_key` / `192.168.0.200` | chequeo de salud y reinicio |
 
@@ -146,4 +149,12 @@ log se achica) y por rcon vuelve al mapa donde estaba (`vstr vN`). La rotación 
 Freno contra loops: si el mismo mapa ya se retomó hace menos de `Q3_RETOMAR_FRENO` segundos, se supone que ese mapa
 tira el server y se deja arrancar normal. Si el mapa guardado ya no está en la cadena, arranca normal.
 Si el watcher estaba apagado mientras el server se reiniciaba, no se entera (lee el log desde el final al arrancar).
+
+## Logs de partidas por día (2026-12-08)
+
+Cada server es una instancia con su carpeta (`instances/srv_<modo>/<mod>/`) y su `games.log`. Una vez por día, desde
+las `Q3_LOGS_HORA` (5), el watcher comprime cada `games.log` en `<mod>/logs/games-<fecha>.log.gz` (lo jugado hasta esa
+mañana) y lo vacía; el server lo tiene abierto en modo append y sigue escribiendo al final. Se guardan `Q3_LOGS_DIAS`
+días (30) por instancia. El resumen de la última rotación queda en `tools/logs_rotados.json`. `qconsole.log` no se
+toca (lo lee el propio watcher). La web de Yim Game lee los `games.log` de forma incremental y detecta el vaciado.
 

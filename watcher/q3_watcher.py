@@ -51,6 +51,13 @@ server donde nació (8 servers CPMA en 27960-27967, Quake 3 montado en /game).
    loops: si el mismo mapa ya se retomó hace menos de Q3_RETOMAR_FRENO s (un mapa que tira el server), arranca normal.
    Q3_RETOMAR=0 lo apaga.
 
+8) Logs de partidas por día (2026-12-08): una vez por día, a partir de Q3_LOGS_HORA (5 de la mañana, hora del
+   container), cada instances/<server>/<mod>/games.log se comprime en <mod>/logs/games-<fecha>.log.gz (lo jugado hasta
+   esa mañana) y se vacía (el server lo tiene abierto en modo append, sigue escribiendo al final sin problema). Se
+   guardan Q3_LOGS_DIAS días (30); los más viejos se borran. qconsole.log NO se toca (lo lee este mismo watcher).
+   La web de Yim Game (player-kinds) lee los games.log de forma incremental y detecta solo el vaciado.
+   Q3_LOGS=0 lo apaga.
+
 (Antes este script también forzaba la rotación de CTF, pero buscaba "Map:" -que ioq3 no escribe- y nunca actuó;
  CPMA rota bien solo, así que esa parte se sacó.)
 """
@@ -125,7 +132,13 @@ BSPC = os.environ.get("Q3_BSPC", BASE + "/tools/bspc-ttimo")   # ver watcher/bui
 AAS_TRABAJO = BASE + "/tools/trabajo"
 AAS_REGISTRO = BASE + "/tools/aas_generados.json"
 AAS_DESTINO = BASE + "/baseq3/maps"
-AAS_PEDIDOS = BASE + "/tools/aas_pedidos.json"                  # lo escribe el panel (botón «Compilar AAS»)
+AAS_PEDIDOS = BASE + "/tools/aas_pedidos.json"
+
+# --- logs de partidas comprimidos por día (Q3_LOGS=0 lo apaga) ---
+LOGS_ACTIVO = os.environ.get("Q3_LOGS", "1") != "0"
+LOGS_HORA = int(os.environ.get("Q3_LOGS_HORA", "5"))
+LOGS_DIAS = int(os.environ.get("Q3_LOGS_DIAS", "30"))
+LOGS_ESTADO = BASE + "/tools/logs_rotados.json"                  # lo escribe el panel (botón «Compilar AAS»)
 AAS_INALCANZABLES = int(os.environ.get("Q3_AAS_INALCANZABLES", "8"))   # avisos "not reachable" = AAS mal hecho
 AAS_CARGADO_RE = re.compile(r"loaded maps/([^\s.]+)\.aas", re.I)
 _aas_lock = threading.Lock()
@@ -606,6 +619,78 @@ def vigilar_masters(servers):
         time.sleep(MASTERS_INTERVALO)
 
 
+def rotar_logs(forzar=False):
+    """Comprime cada games.log del día en <mod>/logs/games-<fecha>.log.gz, lo vacía y borra los de más de LOGS_DIAS."""
+    import gzip
+    hoy = time.strftime("%Y-%m-%d")
+    try:
+        estado = json.load(open(LOGS_ESTADO))
+    except (OSError, ValueError):
+        estado = {}
+    if not forzar and (estado.get("ultimo") == hoy or int(time.strftime("%H")) < LOGS_HORA):
+        return
+    hechos, liberado = [], 0
+    for log in sorted(glob.glob(f"{BASE}/instances/*/*/games.log")):
+        try:
+            tam = os.path.getsize(log)
+            if tam == 0 or os.path.islink(log):
+                continue
+            carpeta = os.path.join(os.path.dirname(log), "logs")
+            os.makedirs(carpeta, exist_ok=True)
+            try:
+                os.chmod(carpeta, 0o777)
+            except OSError:
+                pass
+            destino = os.path.join(carpeta, f"games-{hoy}.log.gz")
+            if os.path.exists(destino):                     # ya rotado hoy (p. ej. un reinicio del watcher)
+                continue
+            tmp = destino + ".tmp"
+            with open(log, "rb") as fin, gzip.open(tmp, "wb", compresslevel=6) as fout:
+                faltan = tam
+                while faltan > 0:
+                    b = fin.read(min(4 << 20, faltan))
+                    if not b:
+                        break
+                    fout.write(b)
+                    faltan -= len(b)
+            os.replace(tmp, destino)
+            with open(log, "r+b") as fh:                     # vaciar sin perder lo escrito mientras se comprimía
+                fh.seek(tam)
+                cola = fh.read()
+                fh.seek(0)
+                fh.truncate()
+                fh.write(cola)
+            liberado += tam - len(cola) - os.path.getsize(destino)
+            hechos.append(os.path.relpath(destino, BASE))
+        except Exception as e:                               # noqa: BLE001 — un log que falla no frena al resto
+            print(f"[logs] no pude rotar {log}: {e}", flush=True)
+    borrados = 0
+    limite = time.time() - LOGS_DIAS * 86400
+    for viejo in glob.glob(f"{BASE}/instances/*/*/logs/games-*.log.gz"):
+        try:
+            if os.path.getmtime(viejo) < limite:
+                os.remove(viejo)
+                borrados += 1
+        except OSError:
+            pass
+    estado.update(ultimo=hoy, archivos=hechos, liberado_mb=round(liberado / 1048576, 1), borrados=borrados)
+    tmp = LOGS_ESTADO + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(estado, fh, indent=1)
+    os.replace(tmp, LOGS_ESTADO)
+    print(f"[logs] {len(hechos)} games.log comprimidos ({estado['liberado_mb']} MB liberados), "
+          f"{borrados} de más de {LOGS_DIAS} días borrados", flush=True)
+
+
+def vigilar_logs():
+    while True:
+        try:
+            rotar_logs()
+        except Exception as e:                               # noqa: BLE001
+            print(f"[logs] error: {e}", flush=True)
+        time.sleep(600)
+
+
 def atender_pedidos(servers):
     """Pedidos del panel (tools/aas_pedidos.json = [{"mapa", "modo"}]): recompila aunque ya esté en el registro."""
     if not os.path.exists(AAS_PEDIDOS):
@@ -651,6 +736,8 @@ def main():
         threading.Thread(target=vigilar_modos, args=(servers,), daemon=True).start()
     if OT_ACTIVO:
         threading.Thread(target=vigilar_overtime, args=(servers,), daemon=True).start()
+    if LOGS_ACTIVO:
+        threading.Thread(target=vigilar_logs, daemon=True).start()
     fallos, ultimo_chequeo, gracia = 0, 0.0, 0.0
     while True:
         time.sleep(2)
