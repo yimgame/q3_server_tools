@@ -267,7 +267,10 @@
                 'da': 'Duel Arena',
                 'ntf': 'NTF',
                 '2v2': '2v2',
-                'ftag': 'Flag Tag'
+                'ftag': 'Flag Tag',
+                'oneflag': 'One Flag (TA)',
+                'overload': 'Overload (TA)',
+                'harvester': 'Harvester (TA)'
             };
             
             // Generar stats dinámicamente: total + todos los tipos encontrados
@@ -321,7 +324,10 @@
                 'da': { minplayers: '00', maxplayers: '02', fraglimit: '20', timelimit: '10', label: 'DA - Duel Arena' },
                 'ntf': { minplayers: '02', maxplayers: '12', caplimit: '05', timelimit: '05', label: 'NTF - No Team Flags' },
                 '2v2': { minplayers: '02', maxplayers: '04', fraglimit: '20', timelimit: '15', label: '2v2 - Two vs Two' },
-                'ftag': { minplayers: '02', maxplayers: '16', fraglimit: '30', timelimit: '20', label: 'FTAG - Flag Tag' }
+                'ftag': { minplayers: '02', maxplayers: '16', fraglimit: '30', timelimit: '20', label: 'FTAG - Flag Tag' },
+                'oneflag': { minplayers: '02', maxplayers: '12', caplimit: '05', timelimit: '15', label: 'One Flag CTF - Team Arena (launcher :28068)' },
+                'overload': { minplayers: '02', maxplayers: '12', caplimit: '05', timelimit: '15', label: 'Overload (obelisco) - Team Arena (launcher :28069)' },
+                'harvester': { minplayers: '02', maxplayers: '12', caplimit: '05', timelimit: '15', label: 'Harvester (calaveras) - Team Arena (launcher :28070)' }
             };
 
             // Función para generar configuración automática para modos desconocidos
@@ -390,7 +396,7 @@
             card.className = 'type-card';
 
             const isRA3 = type === 'ra3';
-            const isCTF = type === 'ctf' || type === 'ctfs' || type === 'ntf';
+            const isCTF = ['ctf', 'ctfs', 'ntf', 'oneflag', 'overload', 'harvester'].includes(type);
             const limitLabel = isRA3 ? 'Roundlimit' : (isCTF ? 'Caplimit' : 'Fraglimit');
             const limitField = isRA3 ? 'roundlimit' : (isCTF ? 'caplimit' : 'fraglimit');
             const displayLabel = defaultConfig.label || type.toUpperCase();
@@ -563,7 +569,7 @@
 
         function getParams(type) {
             const isRA3 = type === 'ra3';
-            const isCTF = type === 'ctf' || type === 'ctfs' || type === 'ntf';
+            const isCTF = ['ctf', 'ctfs', 'ntf', 'oneflag', 'overload', 'harvester'].includes(type);
             const limitField = isRA3 ? 'roundlimit' : (isCTF ? 'caplimit' : 'fraglimit');
 
             const params = {

@@ -91,6 +91,10 @@ class ArenaParser:
             raise Exception(f"La ruta no existe: {base_path}")
         
         pk3_files = list(Path(base_path).glob("*.pk3"))
+        # Team Arena: los pk3 de missionpack (PAK0.PK3 en mayúsculas) solo aportan a sus modos (oneflag/overload/harvester)
+        ta_dir = os.path.join(os.path.dirname(os.path.abspath(base_path.rstrip('/'))), 'missionpack')
+        ta_pk3 = [p for p in Path(ta_dir).glob("*") if p.suffix.lower() == '.pk3'] if os.path.isdir(ta_dir) else []
+        pk3_files += ta_pk3
         
         if not pk3_files:
             raise Exception(f"No se encontraron archivos .pk3 en: {base_path}")
@@ -107,6 +111,7 @@ class ArenaParser:
                         maps = self.parse_arena_file(content)
                         for map_info in maps:
                             map_info['source_pk3'] = pk3_file.name
+                            map_info['mod'] = 'missionpack' if pk3_file in ta_pk3 else 'baseq3'
                             all_maps.append(map_info)
             except Exception as e:
                 print(f"Error procesando {pk3_file.name}: {e}")
@@ -116,15 +121,18 @@ class ArenaParser:
         # Lista completa de tipos soportados de CPMA
         # 'team' no es un tipo aparte: se unifica dentro de 'tdm' (ver abajo)
         supported_types = ['ffa', 'tdm', 'tourney', '1v1', 'ctf', 'ra', 'ra3',
-                          'hm', 'da', 'ca', 'ft', 'ctfs', 'ntf', '2v2', 'ftag']
+                          'hm', 'da', 'ca', 'ft', 'ctfs', 'ntf', '2v2', 'ftag', 'oneflag', 'overload', 'harvester']
+        TIPOS_TA = {'oneflag', 'overload', 'harvester'}   # modos de Team Arena (2026-12-08)
 
         # 'tourney' y '1v1' son lo mismo (duelo): van todos a '1v1'. 'team' va a 'tdm'. Sin repetir mapas por tipo.
-        alias = {'tourney': '1v1', 'team': 'tdm'}
+        alias = {'tourney': '1v1', 'team': 'tdm', 'obelisk': 'overload', '1fctf': 'oneflag', '1flag': 'oneflag'}
         vistos = defaultdict(set)
         for map_info in all_maps:
             for type_name in map_info.get('type', '').lower().split():
                 tipo = alias.get(type_name, type_name)
                 nombre = map_info.get('map', '').lower()
+                if map_info.get('mod') == 'missionpack' and tipo not in TIPOS_TA:
+                    continue                                   # un mapa de TA no sirve para los servers CPMA
                 if tipo in supported_types and nombre not in vistos[tipo]:
                     vistos[tipo].add(nombre)
                     self.maps_by_type[tipo].append(map_info)
@@ -304,7 +312,21 @@ def cfg_server(modo):
         return ''
 
 
-def generar_nextmap(modo, mapas):
+# Team Arena (modos que lanza el launcher): puerto de cada uno
+TA_PUERTOS = {'oneflag': 28068, 'overload': 28069, 'harvester': 28070}
+
+
+def aplicar_ta(tipo):
+    """Si ese server de Team Arena está prendido, le carga la rotación nueva (exec) sin cambiarle el mapa."""
+    m = re.search(r'rconpassword\s+"([^"]+)"', cfg_server('ctf'))
+    if not m:
+        return 'sin rconpassword'
+    if not rcon(TA_PUERTOS[tipo], m.group(1), f'exec cfg-maps/nextmap_ta_{tipo}.cfg'):
+        return f'el server de Team Arena {tipo} no está prendido: la carga cuando lo lances'
+    return 'aplicado en vivo (al terminar la partida pasa al v1 de la lista)'
+
+
+def generar_nextmap(modo, mapas, carpeta=None, inicio=True):
     """Misma lógica que scripts/generar_nextmap.py: vN, actual, siguiente/next/nextmap, anterior/prev, volver."""
     n = len(mapas)
     sig = lambda i: f"v{i % n + 1}"
@@ -319,7 +341,7 @@ def generar_nextmap(modo, mapas):
         out.append(f'set v{i} "vstr aca ; map {mp} ; set actual {mp}[{i}/{n}] ; set mapa_actual {mp} ; '
                    f'set siguiente vstr {sig(i)} ; set next vstr {sig(i)} ; set nextmap vstr {sig(i)} ; '
                    f'set anterior vstr {ant(i)} ; set prev vstr {ant(i)} ; set aca set volver vstr v{i}"')
-    m = re.search(r'^\s*map\s+(\S+)', cfg_server(modo), re.M)
+    m = re.search(r'^\s*map\s+(\S+)', cfg_server(modo), re.M) if inicio else None
     ini = m.group(1) if m else None
     i0 = next((k for k, x in enumerate(mapas, 1) if ini and x.lower() == ini.lower()), 0)
     out += ["", f"// arranque: el server inicia en {ini or '?'}" + ("" if i0 else " (no está en la lista: el próximo es v1)"),
@@ -329,7 +351,8 @@ def generar_nextmap(modo, mapas):
             *[f'set {c} "vstr {ant(i0) if i0 else "v" + str(n)}"' for c in ("anterior", "prev")],
             f'set aca "set volver vstr v{i0}"' if i0 else 'set aca ""',
             f'set volver "vstr v{i0 if i0 else 1}"', ""]
-    ruta = os.path.join(OUTPUT_PATH, f'nextmap_{modo}.cfg')
+    os.makedirs(carpeta or OUTPUT_PATH, exist_ok=True)
+    ruta = os.path.join(carpeta or OUTPUT_PATH, f'nextmap_{modo}.cfg')
     respaldar(ruta)
     with open(ruta, 'w', encoding='utf-8') as f:
         f.write("\n".join(out))
@@ -520,7 +543,10 @@ def generate_configs():
             'ft': ('ftmaps.txt', 'ffa'),
             'ntf': ('ntfmaps.txt', 'ctf'),
             '2v2': ('2v2maps.txt', 'tourney'),
-            'ftag': ('ftagmaps.txt', 'ffa')
+            'ftag': ('ftagmaps.txt', 'ffa'),
+            'oneflag': ('oneflagmaps.txt', 'ctf'),
+            'overload': ('overloadmaps.txt', 'ctf'),
+            'harvester': ('harvestermaps.txt', 'ctf')
         }
         
         if map_type in type_config:
@@ -556,7 +582,15 @@ def generate_configs():
             extra.append(f'rotación del server: {ARCHIVO_SERVER[map_type]}')
         nextmap = None
         modo = TIPO_A_SERVER.get(map_type)
-        if params.get('nextmap', True) and modo:
+        if map_type in TA_PUERTOS and params.get('nextmap', True):
+            # Team Arena: la rotación va a missionpack/cfg-maps/nextmap_ta_<modo>.cfg; la carga el launcher al lanzar ese modo
+            nombres = [m['map'] for m in maps]
+            ruta = generar_nextmap(f'ta_{map_type}', nombres, os.path.join(QUAKE3, 'missionpack', 'cfg-maps'), inicio=False)
+            nextmap = {'archivo': os.path.relpath(ruta, QUAKE3), 'server': f'Team Arena {map_type} (launcher :{TA_PUERTOS[map_type]})',
+                       'mapas': len(nombres)}
+            if params.get('aplicar', True):
+                nextmap['vivo'] = aplicar_ta(map_type)
+        elif params.get('nextmap', True) and modo:
             nombres = [m['map'] for m in maps]
             generar_nextmap(modo, nombres)
             nextmap = {'archivo': f'nextmap_{modo}.cfg', 'server': modo, 'mapas': len(nombres)}
