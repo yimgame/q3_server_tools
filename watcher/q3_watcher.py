@@ -266,41 +266,43 @@ def marcar_listas_cpma(ban):
 
 
 def aplicar_baneos(servers):
-    """Saca los baneados de cada cadena; si el server está jugando uno, pasa al próximo de la lista."""
+    """Saca los baneados de cada cadena; si un server está jugando uno (esté o no en su lista), pasa al próximo."""
     ban = baneados()
     if not ban:
         return
     for s in servers:
         ruta = ruta_cadena(s.modo)
+        viejos = None
         try:
             txt = open(ruta, errors="replace").read()
+            pares = sorted((int(a), b) for a, b in re.findall(r'^set v(\d+) "(?:vstr aca ; )?map (\S+)', txt, re.M))
+            viejos = [m for _, m in pares]
+            nuevos = [m for m in viejos if m.lower() not in ban]
+            if len(nuevos) < len(viejos) and not nuevos:
+                print(f"[baneo] {s.modo}: todos los mapas de la lista están baneados: no la toco", flush=True)
+            elif len(nuevos) < len(viejos):
+                quitados = [m for m in viejos if m.lower() in ban]
+                ini = (re.search(r"^// arranque: el server inicia en (\S+)", txt, re.M) or [None, None])[1]
+                ini = None if (not ini or ini == "?" or ini.lower() in ban) else ini
+                _respaldo(ruta)
+                _escribir(ruta, armar_cadena(s.modo, nuevos, ini, f"sin baneados ({', '.join(quitados)})"))
+                print(f"[baneo] {s.modo}: saqué de la rotación {', '.join(quitados)} ({len(viejos)} → {len(nuevos)} mapas)", flush=True)
+                s.cargar()
+                rel = ruta.split("/missionpack/")[-1] if s.modo in TA else ruta.split("/cpma/")[-1]
+                if s.password and rcon(s.port, s.password, f"exec {rel}"):
+                    actual = s.mapa_corriendo()
+                    if actual and actual.lower() not in ban:
+                        s.sincronizar(actual, esperar=False)   # alias next/prev con la numeración nueva
+            else:
+                viejos = None                              # la lista no cambió
         except OSError:
-            continue
-        pares = sorted((int(a), b) for a, b in re.findall(r'^set v(\d+) "(?:vstr aca ; )?map (\S+)', txt, re.M))
-        viejos = [m for _, m in pares]
-        nuevos = [m for m in viejos if m.lower() not in ban]
-        if len(nuevos) == len(viejos):
-            continue
-        if not nuevos:
-            print(f"[baneo] {s.modo}: todos los mapas de la lista están baneados: no la toco", flush=True)
-            continue
-        quitados = [m for m in viejos if m.lower() in ban]
-        ini = (re.search(r"^// arranque: el server inicia en (\S+)", txt, re.M) or [None, None])[1]
-        ini = None if (not ini or ini == "?" or ini.lower() in ban) else ini
-        _respaldo(ruta)
-        _escribir(ruta, armar_cadena(s.modo, nuevos, ini, f"sin baneados ({', '.join(quitados)})"))
-        print(f"[baneo] {s.modo}: saqué de la rotación {', '.join(quitados)} ({len(viejos)} → {len(nuevos)} mapas)", flush=True)
+            pass
         s.cargar()
         if not s.password:
             continue
-        rel = ruta.split("/missionpack/")[-1] if s.modo in TA else ruta.split("/cpma/")[-1]
-        if not rcon(s.port, s.password, f"exec {rel}"):
-            continue                                        # apagado: la toma al arrancar
-        actual = s.mapa_corriendo()
+        actual = s.mapa_corriendo()                         # lo está jugando (aunque no esté en la lista): al próximo
         if actual and actual.lower() in ban:
             saltar_baneado(s, actual, viejos)
-        elif actual:
-            s.sincronizar(actual, esperar=False)            # alias next/prev con la numeración nueva
     marcar_listas_cpma(ban)                                 # aunque no esté en ninguna rotación: que no se pueda votar
 
 
