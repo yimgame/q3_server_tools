@@ -173,6 +173,178 @@ OT_MODOS_CORTOS = {"1V1", "FFA", "HM"}
 RESTART_COOLDOWN = 90
 
 
+# --- mapas baneados (2026-12-13): lista única tools/mapas_baneados.json (la arma el panel → Watcher) ---
+# El watcher los saca de cada rotación (cfg-maps/nextmap_<modo>.cfg, renumerando la cadena), los marca -1 en las listas
+# de CPMA (no se pueden votar), y si un server los está jugando o los carga (voto, a mano) pasa al próximo de la lista.
+BANEADOS = BASE + "/tools/mapas_baneados.json"
+BANEO_ACTIVO = os.environ.get("Q3_BANEADOS", "1") != "0"
+_ban_cache = {"mt": None, "set": set()}
+
+
+def baneados():
+    """{nombre en minúsculas} de los mapas baneados (sin .bsp)."""
+    try:
+        mt = os.path.getmtime(BANEADOS)
+    except OSError:
+        return set()
+    if mt != _ban_cache["mt"]:
+        try:
+            datos = json.load(open(BANEADOS))
+            lista = datos.get("mapas", []) if isinstance(datos, dict) else datos
+            _ban_cache["set"] = {str(x.get("mapa") if isinstance(x, dict) else x).lower().removesuffix(".bsp") for x in lista}
+        except (OSError, ValueError):
+            pass
+        _ban_cache["mt"] = mt
+    return _ban_cache["set"]
+
+
+def _respaldo(ruta):
+    """Copia a cfg-maps/_respaldo/ antes de tocar el archivo (igual que el generador)."""
+    try:
+        d = os.path.join(os.path.dirname(ruta), "_respaldo")
+        os.makedirs(d, exist_ok=True)
+        with open(ruta, "rb") as a, open(os.path.join(d, os.path.basename(ruta) + time.strftime(".%Y%m%d-%H%M%S")), "wb") as b:
+            b.write(a.read())
+    except OSError as e:
+        print(f"[baneo] no pude respaldar {ruta}: {e}", flush=True)
+
+
+def _escribir(ruta, texto):
+    with open(ruta, "r+" if os.path.exists(ruta) else "w", encoding="utf-8") as f:   # r+: no cambiarle el dueño en el share
+        f.seek(0); f.write(texto); f.truncate()
+
+
+def armar_cadena(modo, mapas, ini=None, nota=""):
+    """Misma cadena vstr que arma el generador (generar_nextmap), con la lista ya filtrada."""
+    n = len(mapas)
+    sig = lambda i: f"v{i % n + 1}"
+    ant = lambda i: f"v{(i - 2) % n + 1}"
+    out = [f"// Rotación manual (vstr chain) para {modo.upper()} -- {n} mapas, {nota or 'regenerada por el watcher'} {time.strftime('%Y-%m-%d %H:%M')}",
+           "// /rcon vstr siguiente   (o next / nextmap)  -> pasa al próximo mapa de la lista",
+           "// /rcon actual                               -> en qué mapa y número estás, ej. basesiege[1/42]",
+           "// /rcon vstr v7                              -> salta directo al mapa número 7",
+           "// /rcon vstr volver                          -> vuelve al mapa de antes del último salto",
+           "// /rcon vstr anterior   (o prev)             -> el anterior en la lista", ""]
+    for i, mp in enumerate(mapas, 1):
+        out.append(f'set v{i} "vstr aca ; map {mp} ; set actual {mp}[{i}/{n}] ; set mapa_actual {mp} ; '
+                   f'set siguiente vstr {sig(i)} ; set next vstr {sig(i)} ; set nextmap vstr {sig(i)} ; '
+                   f'set anterior vstr {ant(i)} ; set prev vstr {ant(i)} ; set aca set volver vstr v{i}"')
+    i0 = next((k for k, x in enumerate(mapas, 1) if ini and x.lower() == ini.lower()), 0)
+    out += ["", f"// arranque: el server inicia en {ini or '?'}" + ("" if i0 else " (no está en la lista: el próximo es v1)"),
+            f'set actual "{ini}[{i0}/{n}]"' if i0 else f'set actual "{ini or "?"}"',
+            f'set mapa_actual "{ini or ""}"',
+            *[f'set {c} "vstr {sig(i0) if i0 else "v1"}"' for c in ("siguiente", "next", "nextmap")],
+            *[f'set {c} "vstr {ant(i0) if i0 else "v" + str(n)}"' for c in ("anterior", "prev")],
+            f'set aca "set volver vstr v{i0}"' if i0 else 'set aca ""',
+            f'set volver "vstr v{i0 if i0 else 1}"', ""]
+    return "\n".join(out)
+
+
+def marcar_listas_cpma(ban):
+    """En las listas de mapas de CPMA (ctfmaps.cfg, tdmmaps.txt…) el baneado queda con minplayers -1 = no rota ni se vota."""
+    for carpeta in (f"{BASE}/cpma/cfg-maps", f"{BASE}/missionpack/cfg-maps"):
+        try:
+            nombres = [x for x in os.listdir(carpeta) if x.endswith(("maps.cfg", "maps.txt")) and not x.startswith("nextmap_")]
+        except OSError:
+            continue
+        for nombre in nombres:
+            ruta = os.path.join(carpeta, nombre)
+            try:
+                lineas = open(ruta, errors="replace").read().split("\n")
+            except OSError:
+                continue
+            cambio = False
+            for i, l in enumerate(lineas):
+                p = l.split()
+                if len(p) >= 2 and p[0].lower() in ban and p[1] != "-1" and re.fullmatch(r"-?\d+", p[1]):
+                    lineas[i] = re.sub(r"^(\s*\S+\s+)-?\d+", r"\g<1>-1", l, count=1)   # solo la 2ª columna (minplayers)
+                    cambio = True
+            if cambio:
+                _respaldo(ruta)
+                _escribir(ruta, "\n".join(lineas))
+                print(f"[baneo] {nombre}: baneados marcados con -1 (no se pueden votar)", flush=True)
+
+
+def aplicar_baneos(servers):
+    """Saca los baneados de cada cadena; si el server está jugando uno, pasa al próximo de la lista."""
+    ban = baneados()
+    if not ban:
+        return
+    for s in servers:
+        ruta = ruta_cadena(s.modo)
+        try:
+            txt = open(ruta, errors="replace").read()
+        except OSError:
+            continue
+        pares = sorted((int(a), b) for a, b in re.findall(r'^set v(\d+) "(?:vstr aca ; )?map (\S+)', txt, re.M))
+        viejos = [m for _, m in pares]
+        nuevos = [m for m in viejos if m.lower() not in ban]
+        if len(nuevos) == len(viejos):
+            continue
+        if not nuevos:
+            print(f"[baneo] {s.modo}: todos los mapas de la lista están baneados: no la toco", flush=True)
+            continue
+        quitados = [m for m in viejos if m.lower() in ban]
+        ini = (re.search(r"^// arranque: el server inicia en (\S+)", txt, re.M) or [None, None])[1]
+        ini = None if (not ini or ini == "?" or ini.lower() in ban) else ini
+        _respaldo(ruta)
+        _escribir(ruta, armar_cadena(s.modo, nuevos, ini, f"sin baneados ({', '.join(quitados)})"))
+        print(f"[baneo] {s.modo}: saqué de la rotación {', '.join(quitados)} ({len(viejos)} → {len(nuevos)} mapas)", flush=True)
+        s.cargar()
+        if not s.password:
+            continue
+        rel = ruta.split("/missionpack/")[-1] if s.modo in TA else ruta.split("/cpma/")[-1]
+        if not rcon(s.port, s.password, f"exec {rel}"):
+            continue                                        # apagado: la toma al arrancar
+        actual = s.mapa_corriendo()
+        if actual and actual.lower() in ban:
+            saltar_baneado(s, actual, viejos)
+        elif actual:
+            s.sincronizar(actual, esperar=False)            # alias next/prev con la numeración nueva
+    marcar_listas_cpma(ban)                                 # aunque no esté en ninguna rotación: que no se pueda votar
+
+
+def saltar_baneado(s, mapa, lista_vieja=None):
+    """El server está en un baneado: va al próximo de la lista (el que seguía en la rotación, o el siguiente al último guardado)."""
+    s.cargar()
+    if not s.mapas or not s.password:
+        return False
+    vieja = lista_vieja or []
+    i = next((k for k, x in enumerate(vieja) if x.lower() == mapa.lower()), None)
+    destino = None
+    if i is not None:                                       # el que le seguía en la lista de antes y sigue en la nueva
+        nuevos = {x.lower(): k for k, x in enumerate(s.mapas)}
+        for paso in range(1, len(vieja) + 1):
+            cand = vieja[(i + paso) % len(vieja)].lower()
+            if cand in nuevos:
+                destino = nuevos[cand]
+                break
+    if destino is None:                                     # lo cargaron de afuera (voto, a mano): el siguiente al último guardado
+        g = _estado_rot().get(s.modo) or {}
+        n = next((k for k, x in enumerate(s.mapas) if x.lower() == str(g.get("mapa") or "").lower()), None)
+        destino = (n + 1) % len(s.mapas) if n is not None else 0
+    rcon(s.port, s.password, f"vstr v{destino + 1}")
+    print(f"[baneo] {s.modo}: {mapa} está baneado → paso a {s.mapas[destino]} [{destino + 1}/{len(s.mapas)}]", flush=True)
+    return True
+
+
+def vigilar_baneados(servers):
+    """Cada vez que cambia la lista de baneados o se regenera una rotación, los vuelve a sacar."""
+    firma = None
+    while True:
+        try:
+            mt = [os.path.getmtime(BANEADOS) if os.path.exists(BANEADOS) else 0] + \
+                 [os.path.getmtime(ruta_cadena(s.modo)) if os.path.exists(ruta_cadena(s.modo)) else 0 for s in servers]
+            if mt != firma:
+                firma = mt
+                aplicar_baneos(servers)
+                firma = [os.path.getmtime(BANEADOS) if os.path.exists(BANEADOS) else 0] + \
+                        [os.path.getmtime(ruta_cadena(s.modo)) if os.path.exists(ruta_cadena(s.modo)) else 0 for s in servers]
+        except Exception as e:
+            print(f"[baneo] error: {e}", flush=True)
+        time.sleep(5)
+
+
 def rcon(port, password, command):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(2)
@@ -337,6 +509,9 @@ class Server:
             self.reinicio = False
             if self.retomar(mapa):
                 return                     # el server carga el mapa guardado y eso vuelve a pasar por acá
+        if BANEO_ACTIVO and mapa.lower() in baneados():   # baneado (voto, a mano, arranque): al próximo de la lista
+            if saltar_baneado(self, mapa):
+                return
         if idx is not None and RETOMAR:
             _guardar_estado_rot(self.modo, {"mapa": self.mapas[idx], "n": idx + 1, "total": n,
                                             "cuando": time.strftime("%Y-%m-%d %H:%M:%S")})
@@ -738,6 +913,8 @@ def main():
         threading.Thread(target=vigilar_overtime, args=(servers,), daemon=True).start()
     if LOGS_ACTIVO:
         threading.Thread(target=vigilar_logs, daemon=True).start()
+    if BANEO_ACTIVO:
+        threading.Thread(target=vigilar_baneados, args=(servers,), daemon=True).start()
     fallos, ultimo_chequeo, gracia = 0, 0.0, 0.0
     while True:
         time.sleep(2)

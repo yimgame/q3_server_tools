@@ -271,9 +271,19 @@ Q3_HOST = os.environ.get('Q3_HOST') or config.get('q3_host') or '127.0.0.1'
 QUAKE3 = os.path.dirname(os.path.dirname(OUTPUT_PATH.rstrip('/')))   # /quake3
 
 
+def baneados_globales():
+    """Lista única de mapas baneados (panel → Watcher → Mapas baneados): nunca entran a una rotación."""
+    try:
+        d = json.load(open(os.path.join(QUAKE3, 'tools', 'mapas_baneados.json')))
+        lista = d.get('mapas', []) if isinstance(d, dict) else d
+        return {str(x.get('mapa') if isinstance(x, dict) else x).lower().removesuffix('.bsp') for x in lista}
+    except (OSError, ValueError):
+        return set()
+
+
 def seleccionar(maps, params):
-    """Mapas sin repetir (el mismo mapa puede venir en varios pk3) y sin los destildados, en el orden del escaneo."""
-    fuera = {m.lower() for m in (params or {}).get('excluded_maps', [])}
+    """Mapas sin repetir (el mismo mapa puede venir en varios pk3), sin los destildados ni los baneados, en el orden del escaneo."""
+    fuera = {m.lower() for m in (params or {}).get('excluded_maps', [])} | baneados_globales()
     vistos, out = set(), []
     for m in maps:
         nombre = m.get('map', '')
@@ -284,8 +294,8 @@ def seleccionar(maps, params):
 
 
 def baneados(maps, params):
-    """Los mapas destildados (sin repetir, alfabético): van al archivo con minplayers -1 (convención CPMA)."""
-    fuera = {m.lower() for m in (params or {}).get('excluded_maps', [])}
+    """Los mapas destildados y los baneados (sin repetir, alfabético): van al archivo con minplayers -1 (convención CPMA)."""
+    fuera = {m.lower() for m in (params or {}).get('excluded_maps', [])} | baneados_globales()
     return sorted({m.get('map', '') for m in maps if m.get('map', '').lower() in fuera}, key=str.lower)
 
 

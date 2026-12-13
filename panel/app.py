@@ -458,6 +458,48 @@ def api_aas_mapas(modo):
     return {"modo": modo, "actual": e["mapa"] if e else "", "humanos": e.get("humanos", 0) if e else 0, "mapas": mapas}
 
 
+# ------------------------------------------------------------------ mapas baneados (2026-12-13)
+# El panel solo edita la lista; el watcher la aplica en segundos (saca de las rotaciones, salta si lo están jugando).
+BANEADOS = BASE + "/tools/mapas_baneados.json"
+_ban_lock = threading.Lock()
+
+
+def _baneados():
+    try:
+        d = json.load(open(BANEADOS))
+        return d.get("mapas", []) if isinstance(d, dict) else []
+    except (OSError, ValueError):
+        return []
+
+
+def api_baneados():
+    lista = _baneados()
+    ban = {str(x.get("mapa", "")).lower() for x in lista}
+    en = {}
+    for modo in FIJOS:                               # dónde siguen en rotación (hasta que el watcher los saque)
+        for _, m in rotacion(modo):
+            if m.lower() in ban:
+                en.setdefault(m.lower(), []).append(modo)
+    return {"mapas": [{**x, "en_rotacion": en.get(str(x.get("mapa", "")).lower(), [])} for x in lista]}
+
+
+def banear(mapa, motivo="", quitar=False):
+    mapa = (mapa or "").strip().removesuffix(".bsp").removesuffix(".BSP")
+    if not MAPA_RE.fullmatch(mapa):
+        raise ValueError("Nombre de mapa inválido (ej. q3sg1a o q3sg1a.bsp)")
+    with _ban_lock:
+        lista = [x for x in _baneados() if str(x.get("mapa", "")).lower() != mapa.lower()]
+        if not quitar:
+            lista.append({"mapa": mapa, "motivo": (motivo or "").strip()[:200], "cuando": time.strftime("%Y-%m-%d %H:%M:%S")})
+        lista.sort(key=lambda x: str(x.get("mapa", "")).lower())
+        modo_archivo = "r+" if os.path.exists(BANEADOS) else "w"   # r+ para no cambiarle el dueño en el share
+        with open(BANEADOS, modo_archivo) as f:
+            f.seek(0); f.write(json.dumps({"mapas": lista}, indent=1, ensure_ascii=False)); f.truncate()
+    if quitar:
+        return {"ok": True, "mensaje": f"{mapa}: ya no está baneado. Vuelve a las rotaciones cuando las regeneres en el Generador."}
+    return {"ok": True, "mensaje": f"{mapa}: baneado. El watcher lo saca de las rotaciones en unos segundos (y si lo están jugando, pasa al próximo)."}
+
+
 def aas_compilar(mapa, modo):
     if not MAPA_RE.fullmatch(mapa or "") or modo not in FIJOS:
         raise ValueError("mapa o server inválido")
@@ -882,6 +924,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(api_ftp())
             if ruta == "/api/compose":
                 return self._json(api_compose())
+            if ruta == "/api/baneados":
+                return self._json(api_baneados())
             if ruta == "/api/aas/mapas":
                 return self._json(api_aas_mapas(parse_qs(urlparse(self.path).query).get("modo", [""])[0]))
             if ruta == "/api/rotacion":
@@ -923,6 +967,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"error": "ese container no se reinicia desde acá"}, 400)
                 docker("POST", f"/containers/{nombre}/restart?t=5")
                 return self._json({"ok": True, "mensaje": f"{nombre} reiniciado"})
+            if u.path == "/api/baneados":
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                return self._json(banear(q.get("mapa", ""), q.get("motivo", ""), q.get("accion") == "quitar"))
             if u.path == "/api/aas/compilar":
                 return self._json(aas_compilar(q.get("mapa", ""), q.get("modo", "")))
             if u.path == "/api/consola":

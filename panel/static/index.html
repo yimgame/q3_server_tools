@@ -28,6 +28,8 @@
   #aas-comp input { width: min(260px, 100%); }
   #aas-comp .lista { max-height: 520px; overflow: auto; }
   #aas-comp tr.jugando td { background: #0f2a1d; }
+  #ban .barra { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  #ban input { background: var(--panel2); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 6px 10px; font: inherit; width: min(260px, 100%); }
   .grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
   .tarjeta { background: var(--panel); border: 1px solid var(--borde); border-radius: 12px; padding: 14px; min-width: 0; }
   .tarjeta h3 { margin: 0 0 4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
@@ -145,6 +147,20 @@
 
   <section class="solapa" id="s-watcher">
     <div class="resumen" id="watcher-resumen"></div>
+    <div class="tarjeta" id="ban" style="margin-bottom:12px">
+      <h3>🚫 Mapas baneados</h3>
+      <p class="sub" style="margin:0 0 8px;white-space:normal">Mapas que no se juegan en ningún server. El watcher los <b>saca de todas las rotaciones</b> en unos segundos
+        (renumera la lista), los marca <code>-1</code> en las listas de CPMA para que <b>no se puedan votar</b>, y si un server <b>lo está jugando</b>
+        o lo carga (voto, a mano) <b>pasa al próximo</b> de la lista. El Generador tampoco los vuelve a meter.</p>
+      <div class="barra">
+        <input id="ban-mapa" placeholder="mapa (ej. q3sg1a o q3sg1a.bsp)" list="ban-sugerencias" autocomplete="off">
+        <datalist id="ban-sugerencias"></datalist>
+        <input id="ban-motivo" placeholder="motivo (opcional)" style="width:min(320px,100%)">
+        <button class="b" onclick="banear()">🚫 Banear</button>
+        <span class="sub" id="ban-info"></span>
+      </div>
+      <table id="ban-lista"></table>
+    </div>
     <div class="tarjeta" id="aas-comp" style="margin-bottom:12px">
       <h3>🤖 Compilar AAS de bots</h3>
       <p class="sub" style="margin:0 0 8px;white-space:normal">Si en un mapa los bots quedan quietos o no van a buscar ítems, el AAS (el «mapa» que usan para moverse) está mal o es viejo.
@@ -340,6 +356,7 @@ async function cargarWatcher() {
   const enCola = d.pedidos.map((p) => `<tr><td class="mono">${esc(p.mapa)}</td><td>${esc(p.modo)}</td><td>${esc(p.cuando)}</td><td><span class="pill">en cola</span></td><td></td></tr>`).join("");
   $("#aas").innerHTML = `<tr><th>Mapa</th><th>Server</th><th>Fecha</th><th>Estado</th><th></th></tr>` + enCola + d.aas.map((a) => `<tr><td class="mono">${esc(a.mapa)}</td><td>${esc(a.server)}</td><td>${esc(a.fecha)}</td><td><span class="pill ${a.estado === "ok" ? "ok" : a.estado === "compilando" ? "" : "mal"}" title="${esc(a.detalle || a.nota || a.error || (a.areas ? a.areas + " áreas, " + a.segundos + " s" : ""))}">${esc(a.estado)}</span></td><td>${a.estado === "compilando" ? "" : `<button class="b" title="volver a compilar" onclick="compilarAas('${esc(a.mapa)}','${esc(a.server || "ctf")}')">↻</button>`}</td></tr>`).join("");
   if (!AAS.modo || AAS.modo !== $("#aas-modo").value || Date.now() - AAS.t > 30000) cargarAasMapas();
+  cargarBaneados();
   const log = $("#watcher-log"), abajo = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
   log.textContent = d.log.map((l) => l.replace(/^(\d{4}-\d\d-\d\d)T(\d\d:\d\d:\d\d)\.\d+Z/, "$1 $2Z")).join("\n");
   if (abajo) log.scrollTop = log.scrollHeight;
@@ -441,6 +458,31 @@ function mostrar(s) {
   clearInterval(timer); refrescar();
   if (s === "servers" || s === "watcher") timer = setInterval(refrescar, s === "servers" ? 5000 : 8000);
 }
+// ---- Mapas baneados (lista única; el watcher los saca de las rotaciones y los salta)
+async function cargarBaneados() {
+  try {
+    const d = await api("/api/baneados");
+    $("#ban-lista").innerHTML = d.mapas.length ? `<tr><th>Mapa</th><th>Motivo</th><th>Desde</th><th>Estado</th><th></th></tr>` + d.mapas.map((m) =>
+      `<tr><td class="mono">${esc(m.mapa)}</td><td>${esc(m.motivo || "")}</td><td class="sub">${esc(m.cuando || "")}</td>
+        <td>${m.en_rotacion.length ? `<span class="pill" title="el watcher lo está sacando">todavía en ${esc(m.en_rotacion.join(", "))}…</span>` : `<span class="pill ok">fuera de todas las rotaciones</span>`}</td>
+        <td><button class="b" onclick="desbanear('${esc(m.mapa)}')">Quitar</button></td></tr>`).join("")
+      : `<tr><td class="sub">No hay mapas baneados.</td></tr>`;
+    $("#ban-info").textContent = d.mapas.length ? `${d.mapas.length} baneado(s)` : "";
+    if (!$("#ban-sugerencias").childElementCount && AAS.d) $("#ban-sugerencias").innerHTML = AAS.d.mapas.map((m) => `<option value="${esc(m.mapa)}">`).join("");
+  } catch (e) { $("#ban-info").textContent = "error: " + e.message; }
+}
+async function banear() {
+  const mapa = $("#ban-mapa").value.trim(); if (!mapa) return toast("Escribí el nombre del mapa");
+  try { const d = await api(`/api/baneados?mapa=${encodeURIComponent(mapa)}&motivo=${encodeURIComponent($("#ban-motivo").value)}`, { method: "POST" });
+        toast("🚫 " + d.mensaje); $("#ban-mapa").value = ""; $("#ban-motivo").value = ""; cargarBaneados(); setTimeout(cargarBaneados, 8000); }
+  catch (e) { toast("✖ " + e.message); }
+}
+async function desbanear(mapa) {
+  if (!confirm(`¿Quitar ${mapa} de los baneados? Vuelve a las rotaciones cuando las regeneres en el Generador.`)) return;
+  try { const d = await api(`/api/baneados?mapa=${encodeURIComponent(mapa)}&accion=quitar`, { method: "POST" }); toast("✔ " + d.mensaje); cargarBaneados(); }
+  catch (e) { toast("✖ " + e.message); }
+}
+$("#ban-mapa") && $("#ban-mapa").addEventListener("keydown", (e) => { if (e.key === "Enter") banear(); });
 // ---- Compilar AAS a pedido (lista = rotación del server elegido)
 let AAS = { modo: "", t: 0, d: null };
 async function cargarAasMapas() {
