@@ -924,6 +924,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(api_ftp())
             if ruta == "/api/compose":
                 return self._json(api_compose())
+            if ruta == "/api/conexiones":            # las anota el watcher; las lee el aviso de Telegram del 104
+                desde = float(parse_qs(urlparse(self.path).query).get("desde", ["0"])[0] or 0)
+                try:
+                    filas = [json.loads(l) for l in open(BASE + "/tools/conexiones.jsonl", encoding="utf-8") if l.strip()]
+                except (OSError, ValueError):
+                    filas = []
+                return self._json({"conexiones": [f for f in filas if f.get("t", 0) > desde][-200:], "ahora": time.time()})
             if ruta == "/api/baneados":
                 return self._json(api_baneados())
             if ruta == "/api/aas/mapas":

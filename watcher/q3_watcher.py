@@ -141,6 +141,29 @@ LOGS_DIAS = int(os.environ.get("Q3_LOGS_DIAS", "30"))
 LOGS_ESTADO = BASE + "/tools/logs_rotados.json"                  # lo escribe el panel (botón «Compilar AAS»)
 AAS_INALCANZABLES = int(os.environ.get("Q3_AAS_INALCANZABLES", "8"))   # avisos "not reachable" = AAS mal hecho
 AAS_CARGADO_RE = re.compile(r"loaded maps/([^\s.]+)\.aas", re.I)
+# --- conexiones de humanos (2026-12-13): los bots no pasan por el challenge, así que «Client N connecting with X challenge
+# ping» es siempre una persona; el nombre sale del ClientUserinfoChanged de ese cliente. Se anotan en tools/conexiones.jsonl
+# y el aviso de Telegram (q3_humanos.py en el 104) las lee por el panel (/api/conexiones): avisa CADA conexión, aunque dure segundos.
+CONEXION_RE = re.compile(r"^Client (\d+) connecting with (\d+) challenge ping")
+USERINFO_RE = re.compile(r"^ClientUserinfoChanged: (\d+) n\\([^\\]*)")
+CONEXIONES = BASE + "/tools/conexiones.jsonl"
+_conex_lock = threading.Lock()
+
+
+def anotar_conexion(modo, puerto, nombre, ping):
+    limpio = re.sub(r"\^(x[0-9a-fA-F]{6}|.)", "", nombre).strip()
+    fila = {"t": round(time.time(), 3), "modo": modo, "puerto": puerto, "nombre": limpio, "ping": ping}
+    with _conex_lock:
+        try:
+            with open(CONEXIONES, "a", encoding="utf-8") as f:
+                f.write(json.dumps(fila, ensure_ascii=False) + "\n")
+            if os.path.getsize(CONEXIONES) > 512 * 1024:             # se queda con las últimas 2000
+                lineas = open(CONEXIONES, encoding="utf-8").read().splitlines()[-2000:]
+                with open(CONEXIONES, "r+", encoding="utf-8") as f:
+                    f.seek(0); f.write("\n".join(lineas) + "\n"); f.truncate()
+        except OSError as e:
+            print(f"[conexiones] no pude anotar: {e}", flush=True)
+    print(f"[conexiones] {modo}: entró {limpio} (ping {ping})", flush=True)
 _aas_lock = threading.Lock()
 
 # --- salud de un server (por defecto CTF): si no contesta, lo reinicia por ssh. Sin key no hace nada ---
@@ -433,9 +456,23 @@ class Server:
             lineas = f.readlines()
             self.pos = f.tell()
         eventos = []
+        pend = getattr(self, "conectando", {})
         for l in lineas:
+            c = CONEXION_RE.match(l.strip())
+            if c:                                   # el n° es el del challenge, no el del jugador: lo da el ClientConnect siguiente
+                pend["_ping"] = int(c.group(2))
+                continue
+            cc = re.match(r"^ClientConnect: (\d+)", l.strip())
+            if cc and "_ping" in pend:
+                pend[cc.group(1)] = pend.pop("_ping")
+                continue
+            u = USERINFO_RE.match(l.strip())
+            if u and u.group(1) in pend:
+                anotar_conexion(self.modo, self.port, u.group(2), pend.pop(u.group(1)))
+                continue
             if "Common Initialization Complete" in l:   # arranque del server (aunque el log nuevo ya sea más largo que el viejo)
                 self.reinicio = True
+                pend.clear()
                 continue
             m = SERVER_RE.match(l.strip())
             if m:
@@ -454,6 +491,7 @@ class Server:
                     print(f"[aas] {self.modo}: {self.aas_mapa}.aas carga pero los bots no llegan a "
                           f"{AAS_INALCANZABLES}+ ítems: lo recompilo", flush=True)
                     eventos.append(("aas", self.aas_mapa))
+        self.conectando = pend
         return eventos
 
     def recargar_si_sigue(self, mapa):
